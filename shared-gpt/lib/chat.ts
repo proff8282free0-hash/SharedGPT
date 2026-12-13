@@ -1,0 +1,366 @@
+import { env } from "cloudflare:workers";
+
+export type Person = { id: string; name: string };
+type Room = { id: string; name: string; ownerId: string; isVault?: true };
+type Input = Record<string, unknown>;
+export type Source = "chat" | "ai";
+export type MessageRow = {
+  id: string; sender_id: string; recipient_id: string | null;
+  text: string; created_at: number; source: Source; signature: string;
+  file_id: string | null; file_name: string | null; file_size: number | null;
+};
+
+export const siteOrigin = "https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site";
+const day = 86_400_000;
+const maxFile = 5 * 1024 * 1024;
+const invalidCode = "Код неверен, уже использован или истёк. Получите новый код.";
+const noAccess = "Нет доступа к этому чату.";
+const signedOut = "Войдите в аккаунт, чтобы продолжить.";
+const tokenPattern = /^[0-9a-f]{64}$/;
+const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export function database() {
+  if (!env.DB) throw new ApiError(503, "Хранилище чатов недоступно.");
+  return env.DB;
+}
+
+export function bucket() {
+  if (!env.BUCKET) throw new ApiError(503, "Хранилище файлов недоступно.");
+  return env.BUCKET;
+}
+
+function hex(bytes: Uint8Array) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function newToken() {
+  return hex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+export async function hash(value: string) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+}
+
+function toPerson(user: Person): Person {
+  // A display name is optional. Do not copy the auth helper's email fallback to a room.
+  const name = user.name.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+  return { id: user.id, name: name && !name.includes("@") ? name.slice(0, 100) : "Участник " + user.id.slice(-5) };
+}
+
+export async function issueCode(user: Person | null) {
+  if (!user) throw new ApiError(401, signedOut);
+  const me = toPerson(user);
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => alphabet[b & 31]).join("");
+  const db = database();
+  const now = Date.now();
+  await db.batch([
+    db.prepare("DELETE FROM device_codes WHERE expires_at <= ?").bind(now),
+    db.prepare("DELETE FROM device_sessions WHERE expires_at <= ?").bind(now),
+    db.prepare(
+      "INSERT INTO device_codes (user_id,name,code_hash,expires_at) VALUES (?,?,?,?) " +
+      "ON CONFLICT(user_id) DO UPDATE SET name=excluded.name,code_hash=excluded.code_hash,expires_at=excluded.expires_at"
+    ).bind(me.id, me.name, await hash(code), now + 180_000),
+  ]);
+  return { code };
+}
+
+export async function redeem(code: unknown) {
+  if (typeof code !== "string" || !/^[A-Z2-9]{10}$/.test(code))
+    throw new ApiError(401, invalidCode);
+  const db = database();
+  // DELETE ... RETURNING consumes the code atomically even if two devices race.
+  const me = await db.prepare(
+    "DELETE FROM device_codes WHERE code_hash=? AND expires_at>? RETURNING user_id AS id,name"
+  ).bind(await hash(code), Date.now()).first<Person>();
+  if (!me) throw new ApiError(401, invalidCode);
+  const token = newToken();
+  await db.prepare("INSERT INTO device_sessions (token_hash,user_id,name,expires_at) VALUES (?,?,?,?)")
+    .bind(await hash(token), me.id, me.name, Date.now() + 30 * day).run();
+  return { token };
+}
+
+export async function deviceIdentity(authorization: string, logout: boolean) {
+  const match = /^Bearer ([0-9a-f]{64})$/i.exec(authorization);
+  if (!match) throw new ApiError(401, signedOut);
+  const sql = logout
+    ? "DELETE FROM device_sessions WHERE token_hash=? AND expires_at>? RETURNING user_id AS id,name"
+    : "SELECT user_id AS id,name FROM device_sessions WHERE token_hash=? AND expires_at>?";
+  const me = await database().prepare(sql).bind(await hash(match[1]), Date.now()).first<Person>();
+  if (!me) throw new ApiError(401, signedOut);
+  return me;
+}
+
+export function id(value: unknown) {
+  if (typeof value !== "string" || !value || value.length > 256 || /[\x00-\x20\x7f]/.test(value))
+    throw new ApiError(400, "Укажите корректный идентификатор.");
+  return value;
+}
+
+export function fileName(name: unknown) {
+  if (typeof name !== "string" || !name.trim() || name.length > 180 ||
+      /[\x00-\x1f\x7f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]|[. ]$|[\ud800-\udfff]/u.test(name) ||
+      /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\.|$)/i.test(name))
+    throw new ApiError(400, "Недопустимое имя файла.");
+  return name;
+}
+
+function attachment(file: unknown) {
+  if (file == null) return null;
+  if (typeof file !== "object" || Array.isArray(file)) throw new ApiError(400, "Некорректный файл.");
+  const { data } = file as Input;
+  const name = fileName((file as Input).name);
+  const bytes = decodeFile(data);
+  if (!bytes.length) throw new ApiError(400, "Выберите непустой файл.");
+  return { name, data: data as string, bytes };
+}
+
+export function decodeFile(data: unknown) {
+  if (typeof data !== "string" || data.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(data))
+    throw new ApiError(400, "Неверная кодировка файла.");
+  if (data.length > 4 * Math.ceil(maxFile / 3)) throw new ApiError(413, "Файл больше 5 МБ.");
+  let binary: string;
+  try {
+    binary = atob(data);
+  } catch {
+    throw new ApiError(400, "Неверная кодировка файла.");
+  }
+  if (binary.length > maxFile) throw new ApiError(413, "Файл больше 5 МБ.");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export function encode(bytes: Uint8Array) {
+  // Chunks except the last end on a 3-byte boundary, so no intermediate '='.
+  const parts: string[] = [];
+  const step = 3 * 8192;
+  for (let i = 0; i < bytes.length; i += step)
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + step))));
+  return parts.join("");
+}
+
+export function message(row: MessageRow) {
+  return {
+    id: row.id, senderId: row.sender_id, recipientId: row.recipient_id, text: row.text,
+    createdAt: row.created_at, source: row.source,
+    file: row.file_id ? { id: row.file_id, name: row.file_name, size: row.file_size } : null,
+  };
+}
+
+// Apply the same visibility rule to history, pagination cursors and file lookups.
+const visible = "(recipient_id IS NULL OR sender_id=? OR recipient_id=?)";
+
+export async function visibleFile(me: Person, fileId: string) {
+  // Authorize by public message attachment, then resolve the internal R2 key.
+  // A forward is a separate grant and never grants access to the original message.
+  const row = await database().prepare(
+    "SELECT file_name,file_size,COALESCE(object_id,file_id) AS object_id FROM messages WHERE file_id=? AND " + visible +
+    " AND EXISTS (SELECT 1 FROM members m JOIN rooms r ON r.id=m.room_id WHERE m.room_id=messages.room_id " +
+    "AND m.user_id=? AND (r.vault_owner IS NULL OR r.vault_owner=m.user_id))"
+  ).bind(fileId, me.id, me.id, me.id).first<{ file_name: string; file_size: number; object_id: string }>();
+  if (!row) throw new ApiError(404, "Файл недоступен.");
+  return row;
+}
+
+async function download(me: Person, fileId: string) {
+  const row = await visibleFile(me, fileId);
+  if (row.file_size > maxFile)
+    throw new ApiError(413, "Файл больше 5 МиБ. Скачайте его в программе «Общий чат GPT» или на сайте.");
+  const object = await bucket().get("attachments/" + row.object_id);
+  if (!object || object.size !== row.file_size) throw new ApiError(404, "Файл не найден.");
+  return { name: row.file_name, data: encode(new Uint8Array(await object.arrayBuffer())) };
+}
+
+export async function requireMember(roomId: string, userId: string) {
+  const member = await database().prepare(
+    "SELECT 1 FROM members m JOIN rooms r ON r.id=m.room_id WHERE m.room_id=? AND m.user_id=? " +
+    "AND (r.vault_owner IS NULL OR r.vault_owner=m.user_id)"
+  ).bind(roomId, userId).first();
+  if (!member) throw new ApiError(403, noAccess);
+}
+
+async function history(me: Person, roomId: string, input: Input) {
+  const db = database();
+  const members = (await db.prepare("SELECT user_id AS id,name FROM members WHERE room_id=? ORDER BY joined_at,user_id")
+    .bind(roomId).all<Person>()).results;
+  if (input.action === "members") return { members };
+
+  let before: number | null = null;
+  if (input.before != null) {
+    before = await db.prepare("SELECT seq FROM messages WHERE id=? AND room_id=? AND " + visible)
+      .bind(id(input.before), roomId, me.id, me.id).first<number>("seq");
+    if (before == null) throw new ApiError(404, "Сообщение недоступно.");
+  }
+  const rows = (await db.prepare(
+    "SELECT * FROM messages WHERE room_id=? AND " + visible +
+    " AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT 51"
+  ).bind(roomId, me.id, me.id, before, before).all<MessageRow>()).results;
+  return { members, messages: rows.slice(0, 50).reverse().map(message), more: rows.length > 50 };
+}
+
+export async function validateDelivery(me: Person, roomId: string, input: Input) {
+  const requestId = id(input.requestId).toLowerCase();
+  if (!uuidPattern.test(requestId)) throw new ApiError(400, "Нужен UUID запроса.");
+  const recipient = input.recipientId == null ? null : id(input.recipientId);
+  if (recipient === me.id) throw new ApiError(400, "Укажите другого участника.");
+  if (recipient) await requireMember(roomId, recipient);
+
+  const text = input.text;
+  if (typeof text !== "string" || text.length > 12_000 || text.includes("\0"))
+    throw new ApiError(400, "Допускается до 12 000 символов.");
+  return { requestId, recipient, text };
+}
+
+async function send(me: Person, roomId: string, input: Input, source: Source) {
+  const { requestId, recipient, text } = await validateDelivery(me, roomId, input);
+  if (input.fileId != null && (source !== "ai" || input.file != null))
+    throw new ApiError(400, "Для пересылки через ИИ укажите только идентификатор вложения.");
+  const ref = input.fileId == null ? null : id(input.fileId);
+  const forwarded = ref ? await visibleFile(me, ref) : null;
+  const file = attachment(input.file);
+  if (!text.trim() && !file && !forwarded) throw new ApiError(400, "Напишите сообщение или прикрепите файл.");
+
+  const db = database();
+  const signature = await hash(JSON.stringify(ref
+    ? ["forward", roomId, recipient, source, text, ref]
+    : [roomId, recipient, source, text, file?.name, file ? await hash(file.data) : null]));
+  function replay(row: MessageRow) {
+    if (row.signature !== signature) throw new ApiError(409, "Этот запрос уже использован для другого сообщения.");
+    return { message: message(row) };
+  }
+  const find = () => db.prepare("SELECT * FROM messages WHERE sender_id=? AND request_id=?")
+    .bind(me.id, requestId).first<MessageRow>();
+  const existing = await find();
+  if (existing) return replay(existing);
+
+  const fileId = file || forwarded ? crypto.randomUUID() : null;
+  const key = "attachments/" + fileId;
+  if (file) await bucket().put(key, file.bytes);
+  let row: MessageRow | null;
+  try {
+    row = await db.prepare(
+      "INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature,file_id,file_name,file_size,object_id) " +
+      "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM uploads WHERE owner=? AND request_id=?) " +
+      "ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING *"
+    ).bind(crypto.randomUUID(), roomId, me.id, recipient, text, Date.now(), source, requestId, signature,
+      fileId, file?.name ?? forwarded?.file_name ?? null, file?.bytes.length ?? forwarded?.file_size ?? null,
+      forwarded?.object_id ?? null, me.id, requestId).first<MessageRow>();
+  } catch (error) {
+    // A response may be lost after commit. Never delete an attachment referenced by a committed row.
+    const committed = await find();
+    if (file && committed?.file_id !== fileId) await bucket().delete(key);
+    if (committed) return replay(committed);
+    throw error;
+  }
+  if (row) return { message: message(row) };
+
+  // Another request with the same id won the race. Its object uses a different, random key.
+  if (file) await bucket().delete(key);
+  const winner = await find();
+  if (!winner) throw new ApiError(409, "Этот запрос уже используется для загрузки файла.");
+  return replay(winner);
+}
+
+function newRoomCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  // 16 independent groups of five random bits, without modulo bias.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => alphabet[b & 31]).join("");
+}
+
+async function viaInvitation(me: Person, token: unknown, join: boolean) {
+  const invalid = new ApiError(404, "Приглашение неверно, истекло или было отозвано.");
+  if (typeof token !== "string" || token.length > 256) throw invalid;
+  // Preserve existing URL credentials byte-for-byte. Normalize only a room code.
+  let credential = token;
+  if (!tokenPattern.test(token)) {
+    const compact = token.replace(/[\s-]/g, "");
+    if (!/^[A-HJ-NP-Z2-9]{16}$/i.test(compact)) throw invalid;
+    credential = compact.toUpperCase();
+  }
+  const db = database();
+  const digest = await hash(credential);
+  const now = Date.now();
+  const room = await db.prepare("SELECT id,name,owner_id AS ownerId FROM rooms WHERE vault_owner IS NULL AND invite_hash=? AND invite_until>?")
+    .bind(digest, now).first<Room>();
+  if (!room) throw invalid;
+  if (join) {
+    // Re-check the credential in the write itself, so revocation between SELECT and INSERT wins.
+    const joined = await db.prepare(
+      "INSERT INTO members (room_id,user_id,name,joined_at) " +
+      "SELECT id,?,?,? FROM rooms WHERE id=? AND vault_owner IS NULL AND invite_hash=? AND invite_until>? " +
+      "ON CONFLICT(room_id,user_id) DO UPDATE SET name=excluded.name RETURNING room_id"
+    ).bind(me.id, me.name, now, room.id, digest, Date.now()).first();
+    if (!joined) throw invalid;
+  }
+  return { room };
+}
+
+export async function execute(user: Person | null, input: Input, source: Source) {
+  if (!user) throw new ApiError(401, signedOut);
+  const me = toPerson(user);
+  const db = database();
+  const action = input.action;
+  if (source === "ai" && !["home", "members", "history", "send", "download"].includes(String(action)))
+    throw new ApiError(403, "Для этого действия откройте приложение.");
+
+  if (action === "home") {
+    const records = (await db.prepare(
+      "SELECT r.id,r.name,r.owner_id AS ownerId,r.vault_owner IS NOT NULL AS vault FROM rooms r JOIN members m ON r.id=m.room_id " +
+      "WHERE m.user_id=? AND (r.vault_owner IS NULL OR r.vault_owner=m.user_id) ORDER BY m.joined_at DESC,r.id"
+    ).bind(me.id).all<Room & { vault: number }>()).results;
+    const rooms: Room[] = records.map(({ vault, ...room }) => vault ? { ...room, isVault: true } : room);
+    return { me, rooms };
+  }
+  if (action === "vault") {
+    // The unique vault_owner index resolves concurrent creates from different devices.
+    const now = Date.now();
+    const [, , result] = await db.batch<Room>([
+      db.prepare("INSERT INTO rooms (id,name,owner_id,created_at,vault_owner) VALUES (?,?,?,?,?) " +
+        "ON CONFLICT(vault_owner) DO NOTHING").bind(crypto.randomUUID(), "Файлы для ИИ", me.id, now, me.id),
+      db.prepare("INSERT INTO members (room_id,user_id,name,joined_at) SELECT id,owner_id,?,? FROM rooms " +
+        "WHERE vault_owner=? AND owner_id=? ON CONFLICT(room_id,user_id) DO NOTHING").bind(me.name, now, me.id, me.id),
+      db.prepare("SELECT id,name,owner_id AS ownerId FROM rooms WHERE vault_owner=? AND owner_id=?").bind(me.id, me.id),
+    ]);
+    if (!result.results[0]) throw new ApiError(503, "Не удалось открыть личную папку.");
+    return { room: { ...result.results[0], isVault: true } };
+  }
+  if (action === "create") {
+    if (typeof input.name !== "string" || !input.name.trim() || input.name.length > 64 ||
+        /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(input.name))
+      throw new ApiError(400, "Укажите название чата длиной до 64 символов.");
+    const room = { id: crypto.randomUUID(), name: input.name.trim(), ownerId: me.id };
+    const now = Date.now();
+    await db.batch([
+      db.prepare("INSERT INTO rooms (id,name,owner_id,created_at) VALUES (?,?,?,?)")
+        .bind(room.id, room.name, me.id, now),
+      db.prepare("INSERT INTO members (room_id,user_id,name,joined_at) VALUES (?,?,?,?)")
+        .bind(room.id, me.id, me.name, now),
+    ]);
+    return { room };
+  }
+  if (action === "preview" || action === "join") return viaInvitation(me, input.token, action === "join");
+  if (action === "download") return download(me, id(input.fileId));
+
+  const roomId = id(input.roomId);
+  if (action === "invite" || action === "inviteCode" || action === "revoke") {
+    const token = action === "invite" ? newToken() : action === "inviteCode" ? newRoomCode() : null;
+    const expiresAt = token ? Date.now() + 7 * day : null;
+    const updated = await db.prepare("UPDATE rooms SET invite_hash=?,invite_until=? WHERE id=? AND owner_id=? AND vault_owner IS NULL RETURNING id")
+      .bind(token ? await hash(token) : null, expiresAt, roomId, me.id).first();
+    if (!updated) throw new ApiError(403, "Управлять приглашениями может только создатель чата.");
+    if (!token) return { ok: true };
+    if (action === "inviteCode") return { code: token.match(/.{4}/g)!.join("-"), expiresAt };
+    return { url: siteOrigin + "/?join=" + token };
+  }
+  await requireMember(roomId, me.id);
+  if (action === "members" || action === "history") return history(me, roomId, input);
+  if (action === "send") return send(me, roomId, input, source);
+  throw new ApiError(400, "Неизвестное действие.");
+}

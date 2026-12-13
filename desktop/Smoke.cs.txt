@@ -1,0 +1,374 @@
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.IO;
+using System.Windows.Threading;
+
+namespace SharedChat;
+
+class Smoke
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (!int.TryParse(args.Single(), out int port) || port is < 1 or > 65535) return 2;
+        L.English = false;
+        var app = new App();
+        app.InitializeComponent();
+        var window = new MainWindow();
+        var context = new DispatcherSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        int result = 1;
+        Dispatcher.CurrentDispatcher.InvokeAsync(async () =>
+        {
+            try { await window.Check(port); result = 0; }
+            catch(Exception e) { Console.Error.WriteLine(e); }
+            finally
+            {
+                try { SessionStorage.Forget(); }
+                finally { window.Dispatcher.BeginInvokeShutdown(DispatcherPriority.Send); }
+            }
+        });
+        Dispatcher.Run();
+        return result;
+    }
+}
+
+public partial class MainWindow
+{
+    public async Task Check(int port)
+    {
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        async Task<string> SignIn(string letter)
+        {
+            var id = letter + Guid.NewGuid().ToString("N");
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/chat");
+            request.Headers.Add("oai-authenticated-user-id", id);
+            request.Headers.Add("oai-authenticated-user-email", id + "@example.invalid");
+            string displayName = letter switch { "A" => "Мария", "B" => "Иван", "C" => "Анна", _ => letter };
+            request.Headers.Add("oai-authenticated-user-full-name", Uri.EscapeDataString(displayName));
+            request.Headers.Add("oai-authenticated-user-full-name-encoding", "percent-encoded-utf-8");
+            request.Content = JsonContent.Create(new { action = "issueCode" });
+            using var response = await http.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var code = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
+            return await ChatService.Redeem(code);
+        }
+
+        void Snapshot(string name, MainWindow? instance = null)
+        {
+            var view = (FrameworkElement)(instance ?? this).Content;
+            view.Measure(new Size(1034, 670));
+            view.Arrange(new Rect(0, 0, 1034, 670));
+            view.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(1034, 670, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(view);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var file = File.Create(Path.Combine(AppContext.BaseDirectory, name + ".png"));
+            encoder.Save(file);
+        }
+
+        Snapshot("sign-in");
+        const string serviceError = "Файл недоступен.";
+        if (L.English || L.Service(serviceError) != serviceError ||
+            SignInLanguage.Content?.ToString() != "English" || ShellLanguage.Content?.ToString() != "English")
+            throw new Exception("Russian language or language switch labels missing");
+        L.English = true;
+        try
+        {
+            var english = new MainWindow();
+            try
+            {
+                if (english.SignInLanguage.Content?.ToString() != "Русский" ||
+                    english.ShellLanguage.Content?.ToString() != "Русский" ||
+                    english.CodeHint.Text == CodeHint.Text || english.LoginHint.Text == LoginHint.Text ||
+                    string.IsNullOrWhiteSpace(english.LoginHint.Text) || L.Service(serviceError) != "This file is unavailable.")
+                    throw new Exception("English sign-in or error translation failed");
+                Snapshot("sign-in-en", english);
+                english.OnHelp(english, new RoutedEventArgs());
+                Snapshot("help-en", english);
+                english.Dismiss();
+                CommandTests.CheckParsingAndTurns();
+            }
+            finally { english.Close(); }
+        }
+        finally { L.English = false; }
+        Console.WriteLine("OK isolated English window, localized service errors, RU/EN language controls and restoration");
+        Console.WriteLine("OK WPF initialization and initial layout");
+        OnHelp(this, new RoutedEventArgs());
+        Snapshot("help");
+        Dismiss();
+        await ConfirmCodex();
+        Snapshot("confirm-codex");
+        Dismiss(); // No setup action and no real configuration changes in this test.
+        Console.WriteLine(CodexSetup.Locate() == null ? "Codex app not installed" : "OK Codex path from installed package");
+        if (CodexSetup.Verified(new MemoryStream([1, 2, 3]))) throw new Exception("unrecognized bridge accepted");
+        if (ChatService.Ticket("abCD efgh- jkLm nPQr") != "ABCD-EFGH-JKLM-NPQR") throw new Exception("code normalization");
+        foreach (var invalid in new[] { "ABCDEFGHIJ", "abc", "abcdefghijklmno1", "https://example.invalid/?join=" + new string('b', 64) })
+        {
+            try { ChatService.Ticket(invalid); throw new Exception("invalid invitation accepted"); }
+            catch (ChatError) { }
+        }
+        long maximum = 4L * 1024 * 1024 * 1024;
+        ChatService.CheckSize(maximum);
+        foreach (var n in new long[] { -1, 0, maximum + 1 })
+        {
+            try { ChatService.CheckSize(n); throw new Exception("invalid file size accepted"); }
+            catch (ChatError) { }
+        }
+        long total = 0;
+        int chunks = 0;
+        while (total < maximum && chunks < 1000)
+        {
+            total += ChatService.PartLength(maximum, total);
+            chunks++;
+        }
+        if (total != maximum || chunks != 820) throw new Exception("4 GiB part calculation failed");
+        var shortName = LocalFile.RemoteName("C:\\PrivateFolder\\" + new string('x', 240) + ".zip");
+        if (shortName.Length > 180 || !shortName.EndsWith(".zip") || shortName.Contains("PrivateFolder"))
+            throw new Exception("file name not normalized");
+        int attempts = 0;
+        bool retryVisible = false;
+        int value = await ChatService.WithRetry(() => ++attempts == 1
+            ? Task.FromException<int>(new HttpRequestException("simulated offline"))
+            : Task.FromResult(12), new(0), step => retryVisible |= step.Attempt > 0, CancellationToken.None);
+        if (value != 12 || !retryVisible || attempts != 2) throw new Exception("transient retry failed");
+        Console.WriteLine("OK 4 GiB boundary arithmetic, long file names and simulated connection retry");
+        CommandTests.CheckParsingAndTurns();
+        if (Environment.GetEnvironmentVariable("SHARED_GPT_LAYOUT_ONLY") == "1")
+        {
+            Console.WriteLine("Layout only. API tests not run.");
+            return;
+        }
+        var auth = await SignIn("A");
+        SessionStorage.Save(auth);
+        if(SessionStorage.Read() != auth) throw new Exception("DPAPI failed");
+        await StartSession(auth);
+        if (chats.Any(r => r.IsVault)) throw new Exception("login created vault");
+        await CommandTests.CheckMissingVault(account!);
+        var bob = new ChatService(await SignIn("B"));
+        var bobId = (await bob.Home()).Me.Id;
+        Console.WriteLine("OK two native logins, isolated DPAPI, home");
+        var room = await account!.Create("Рабочая группа");
+        var old = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/chat");
+        old.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth);
+        old.Content = JsonContent.Create(new { action = "invite", roomId = room.Id });
+        using var legacy = await http.SendAsync(old);
+        legacy.EnsureSuccessStatusCode();
+        string link = ChatService.Ticket((await legacy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!);
+        if ((await bob.Preview(link)).Id != room.Id) throw new Exception("old link rejected");
+        var invite = await account.InviteCode(room.Id);
+        if (invite.Code.Length != 19 || Math.Abs((DateTimeOffset.FromUnixTimeMilliseconds(invite.ExpiresAt) - DateTimeOffset.UtcNow).TotalDays - 7) > 0.02)
+            throw new Exception("wrong room code or expiry");
+        try { await bob.Join(link); throw new Exception("old link survived"); }
+        catch (ChatError) { }
+        await OpenChat(room);
+        OnInvite(this, new RoutedEventArgs());
+        Snapshot("invite");
+        await confirmAction!();
+        Snapshot("code");
+        string code = Entry.Text;
+        if (code.Length != 19 || !Entry.IsReadOnly || code == invite.Code) throw new Exception("wrong generated code");
+        Dismiss();
+        try { await bob.Preview(invite.Code); throw new Exception("previous code survived"); }
+        catch (ChatError) { }
+        var transformed = code.ToLowerInvariant().Replace('-', ' ');
+        var ticket = ChatService.Ticket(transformed);
+        if ((await bob.Preview(ticket)).Id != room.Id) throw new Exception("wrong preview");
+        if ((await account.Read(room.Id)).Members.Length != 1) throw new Exception("preview changed membership");
+        await bob.Join(ticket);
+        JoinChat(this, new RoutedEventArgs());
+        Snapshot("join");
+        Entry.Text = transformed;
+        await confirmAction!();
+        Snapshot("confirm-join");
+        if (!DialogInfo.Text.Contains(room.Name)) throw new Exception("missing room name");
+        await confirmAction!();
+        Console.WriteLine("OK code grouping, input, legacy links, expiry, rotation, preview, confirmation and joining");
+        await OpenChat(room);
+        if (members.Length != 2) throw new Exception("wrong member count");
+        await bob.Send(new SendRequest(room.Id, null, "Привет! Отправь, пожалуйста, отчёт.", null, Guid.NewGuid()));
+        var data = RandomNumberGenerator.GetBytes(900);
+        var request = new SendRequest(room.Id, bobId, "Вот данные за прошлую неделю.", new FileData("Отчёт.xls", data), Guid.NewGuid());
+        var sent = await account.Send(request);
+        if ((await account.Send(request)).Id != sent.Id) throw new Exception("retry failed");
+        await Refresh();
+        var history = await bob.Read(room.Id);
+        if (history.Messages.Length != 2 || history.Messages[1].RecipientId != bobId) throw new Exception("history failed");
+        if (!(await bob.Download(history.Messages[1].File!.Id)).Data.SequenceEqual(data)) throw new Exception("wrong file bytes");
+        Snapshot("conversation");
+        PeopleDialog(true);
+        Snapshot("recipients");
+        Dismiss();
+        Console.WriteLine("OK rooms, invite, preview, join, history, private messages, attachments, retries, UI layout");
+        var folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"file-test-{Guid.NewGuid():N}"));
+        string source = Path.Combine(folder.FullName, "Образец.bin");
+        string destination = Path.Combine(folder.FullName, "Полученный.bin");
+        try
+        {
+            byte[] baseline = [4, 5, 6];
+            await File.WriteAllBytesAsync(destination, baseline);
+            await bob.SaveAttachment(sent.File!, destination, _ => { }, CancellationToken.None);
+            if (!File.ReadAllBytes(destination).SequenceEqual(data)) throw new Exception("legacy write failed");
+            await File.WriteAllBytesAsync(destination, baseline);
+            var payload = RandomNumberGenerator.GetBytes(ChatService.Limit + 131071);
+            await File.WriteAllBytesAsync(source, payload);
+            var pick = new LocalFile(source);
+            var big = new Outgoing(room.Id, bobId, "Большой файл", pick, Guid.NewGuid());
+            try
+            {
+                await Transfer("Отправка файла", pick.Name, pick.Size, (update, ct) =>
+                    account.Upload(big, step =>
+                    {
+                        update(step);
+                        if (step.Done == ChatService.Limit)
+                        {
+                            Snapshot("transfer");
+                            CancelTransfer(this, new RoutedEventArgs());
+                        }
+                    }, ct));
+                throw new Exception("cancelled upload succeeded");
+            }
+            catch (ChatError ex) when (ex.Message.Contains("остановлена")) { }
+            if ((await bob.Read(room.Id)).Messages.Length != 2) throw new Exception("cancelled message visible");
+            var sentFile = await account.Upload(big, _ => { }, CancellationToken.None);
+            if ((await account.Upload(big, _ => { }, CancellationToken.None)).Id != sentFile.Id)
+                throw new Exception("multipart retry duplicated message");
+            var received = (await bob.Read(room.Id)).Messages.Last();
+            if (received.RecipientId != bobId || received.File is not Attachment large ||
+                large.Size != payload.Length || large.Name != "Образец.bin")
+                throw new Exception("missing large file or exposed path");
+            using var interrupt = new CancellationTokenSource();
+            try
+            {
+                await bob.SaveAttachment(large, destination, s => { if (s.Done == ChatService.Limit) interrupt.Cancel(); }, interrupt.Token);
+                throw new Exception("cancelled download succeeded");
+            }
+            catch (OperationCanceledException) when (interrupt.IsCancellationRequested) { }
+            if (!File.ReadAllBytes(destination).SequenceEqual(baseline) || folder.GetFiles("*.partial").Length != 0)
+                throw new Exception("cancelled download lost original file or left partial");
+            var updated = new byte[] { 12, 13, 14, 15 };
+            try
+            {
+                await bob.SaveAttachment(large, destination, s => { if (s.Done == ChatService.Limit) File.WriteAllBytes(destination, updated); }, CancellationToken.None);
+                throw new Exception("intervening edit ignored");
+            }
+            catch (ChatError ex) when (ex.Message.Contains("назначения изменился")) { }
+            if (!File.ReadAllBytes(destination).SequenceEqual(updated)) throw new Exception("intervening edit lost");
+            var written = new List<long>();
+            await bob.SaveAttachment(large, destination, s => written.Add(s.Done), CancellationToken.None);
+            if (!written.Contains(ChatService.Limit) || written.Last() != payload.Length ||
+                !File.ReadAllBytes(destination).SequenceEqual(payload) || folder.GetFiles("*.partial").Length != 0)
+                throw new Exception("two-part file invalid");
+            Console.WriteLine("OK 5 MiB + 131071 bytes, private upload, cancellation, retry, progress, atomic download, byte equality");
+            var observer = new ChatService(await SignIn("C"));
+            await observer.Join(ticket);
+            int publicCount = (await observer.Read(room.Id)).Messages.Length;
+            await OpenVault();
+            if (current is not { IsVault: true } vault || vault.OwnerId != me.Id || members.Length != 1 ||
+                Invite.Visibility != Visibility.Collapsed || Recipient.Visibility != Visibility.Collapsed ||
+                Members.Visibility != Visibility.Collapsed || VaultGuide.Visibility != Visibility.Visible)
+                throw new Exception("vault ownership or private UI check failed");
+            Snapshot("vault-empty");
+            await CommandTests.CheckEmptyVault(account);
+            await OpenVault();
+            if (current?.Id != vault.Id || (await account.Home()).Rooms.Count(x => x.IsVault) != 1)
+                throw new Exception("non-idempotent vault creation");
+            if ((await bob.Home()).Rooms.Any(x => x.IsVault)) throw new Exception("vault visible to another participant");
+            try { await account.InviteCode(vault.Id); throw new Exception("vault permits invites"); }
+            catch (ChatError) { }
+            try { await bob.Read(vault.Id); throw new Exception("vault history visible"); }
+            catch (ChatError) { }
+
+            var stored = await account.Upload(new Outgoing(vault.Id, null, "Хранить в папке", pick, Guid.NewGuid()), _ => { }, CancellationToken.None);
+            if (stored.File is not Attachment personal || stored.Source != "chat" || personal.Size != payload.Length)
+                throw new Exception("private file not stored");
+            await Refresh();
+            Snapshot("vault");
+            try { await bob.SaveAttachment(personal, destination, _ => { }, CancellationToken.None); throw new Exception("vault grant leaked"); }
+            catch (ChatError) { }
+
+            using var forward = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/chat");
+            forward.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth);
+            forward.Content = JsonContent.Create(new {
+                action = "assistantSend", roomId = room.Id, recipientId = bobId, fileId = personal.Id,
+                text = "Из личной папки", requestId = Guid.NewGuid()
+            });
+            using var forwarded = await http.SendAsync(forward);
+            forwarded.EnsureSuccessStatusCode();
+            var grant = (await bob.Read(room.Id)).Messages.Last();
+            if (grant.Source != "ai" || grant.RecipientId != bobId || grant.File is not Attachment copy ||
+                copy.Id == personal.Id || copy.Size != payload.Length)
+                throw new Exception("vault forward must have a new grant");
+            await bob.SaveAttachment(copy, destination, _ => { }, CancellationToken.None);
+            if (!File.ReadAllBytes(destination).SequenceEqual(payload)) throw new Exception("forwarded file differs");
+            Console.WriteLine("OK explicit vault, owner only, old room hidden, new private AI grant and 5+ MiB retrieval");
+            await CommandTests.CheckDelivery(account, bob, observer, room, vault, personal, large, destination, payload);
+
+            await OpenChat(room);
+            if (Invite.Visibility != Visibility.Visible || Recipient.Visibility != Visibility.Visible ||
+                VaultGuide.Visibility != Visibility.Collapsed) throw new Exception("chat controls not restored");
+            foreach (var bad in new[] { "", "  ", "@all", " @all ", "@ALL" })
+            {
+                try { await account.SendFromClassic(room.Id, bad, "invalid target", null, Guid.NewGuid(), _ => { }, CancellationToken.None);
+                    throw new Exception("Classic allowed ambiguous recipient"); }
+                catch (ChatError) { }
+            }
+            var onlyText = await account.SendFromClassic(room.Id, bobId, "Ответ", null, Guid.NewGuid(), _ => { }, CancellationToken.None);
+            if (onlyText.Source != "ai" || onlyText.RecipientId != bobId || onlyText.File != null)
+                throw new Exception("Classic text-only mismatch");
+            await File.WriteAllBytesAsync(destination, baseline);
+            var smallAi = await account.SendFromClassic(room.Id, bobId, "", new LocalFile(destination), Guid.NewGuid(), _ => { }, CancellationToken.None);
+            if (smallAi.Source != "ai" || smallAi.RecipientId != bobId || smallAi.File is not Attachment smallCopy ||
+                !(await bob.Download(smallCopy.Id)).Data.SequenceEqual(baseline)) throw new Exception("Classic small file mismatch");
+            int beforeClassic = (await bob.Read(room.Id)).Messages.Length;
+            Guid requestId = Guid.NewGuid();
+            using var cancelCommit = new CancellationTokenSource();
+            try
+            {
+                await account.SendFromClassic(room.Id, bobId, "Файл из Classic", pick, requestId,
+                    step => { if (step.Committing) cancelCommit.Cancel(); }, cancelCommit.Token);
+                throw new Exception("Classic posted after cancellation");
+            }
+            catch (OperationCanceledException) when (cancelCommit.IsCancellationRequested) { }
+            if ((await bob.Read(room.Id)).Messages.Length != beforeClassic) throw new Exception("Classic cancellation leaked a message");
+            var direct = await account.SendFromClassic(room.Id, bobId, "Файл из Classic", pick, requestId, _ => { }, CancellationToken.None);
+            var replay = await account.SendFromClassic(room.Id, bobId, "Файл из Classic", pick, requestId, _ => { }, CancellationToken.None);
+            var afterClassic = (await bob.Read(room.Id)).Messages;
+            if (direct.Id != replay.Id || afterClassic.Length != beforeClassic + 1 ||
+                afterClassic.Last() is not { Source: "ai", File: Attachment directFile } delivered ||
+                delivered.Id != direct.Id || delivered.RecipientId != bobId || delivered.SenderId != me.Id)
+                throw new Exception("direct AI recipient, sender, source or retry mismatch");
+            await bob.SaveAttachment(directFile, destination, _ => { }, CancellationToken.None);
+            if (!File.ReadAllBytes(destination).SequenceEqual(payload)) throw new Exception("direct AI file differs");
+            if ((await observer.Read(room.Id)).Messages.Length != publicCount) throw new Exception("observer saw a private delivery");
+            try { await observer.SaveAttachment(directFile, destination, _ => { }, CancellationToken.None); throw new Exception("observer read private file"); }
+            catch (ChatError) { }
+            await observer.Logout();
+            Console.WriteLine("OK Classic text, small attachment, direct 5+ MiB, cancellation before commit, no broadcast, idempotency, exact bytes and third-account isolation");
+        }
+        finally
+        {
+            File.Delete(source);
+            File.Delete(destination);
+            folder.Delete();
+        }
+        OnInvite(this, new RoutedEventArgs());
+        await alternateAction!();
+        await confirmAction!();
+        try { await bob.Preview(ticket); throw new Exception("code survived revocation"); }
+        catch (ChatError) { }
+        await account.Logout();
+        await bob.Logout();
+        try { await account.Home(); throw new Exception("logout failed"); }
+        catch (ChatError e) when (e.Expired) { }
+        ResetAccount();
+        if (SessionStorage.Read() != null) throw new Exception("session file still exists");
+        Console.WriteLine("OK link revocation, session revocation and cleanup");
+    }
+}

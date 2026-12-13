@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Help and ideas · Вопросы и идеи"
+    url: https://github.com/proff8282free0-hash/SharedGPT/discussions
+    about: "Ask for help or suggest an improvement. Задайте вопрос или предложите улучшение."
+  - name: "User guide · Инструкция"
+    url: https://github.com/proff8282free0-hash/SharedGPT/wiki
+    about: "Check setup, file limits and troubleshooting. Инструкции, ограничения и решение проблем."

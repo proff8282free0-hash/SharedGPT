@@ -1,0 +1,298 @@
+import {
+  ApiError, bucket, database, decodeFile, encode, fileName, hash, id, message, requireMember, validateDelivery, visibleFile,
+  type MessageRow, type Person, type Source,
+} from "./chat";
+
+export const partSize = 5 * 1024 * 1024;
+const maxSize = 4 * 1024 ** 3;
+const lifetime = 60 * 60 * 1000;
+const maxPending = 4;
+const leaseTime = 120_000;
+const busy = "Загрузка уже обрабатывается. Повторите попытку.";
+const conflict = "Этот запрос уже используется для другого сообщения.";
+const missing = "Загрузка не найдена или истекла.";
+type Upload = {
+  id: string; owner: string; room_id: string; recipient: string | null;
+  request_id: string; signature: string; text: string; name: string; size: number;
+  file_id: string; handle: string; lease: string;
+};
+
+function key(fileId: string) {
+  return "attachments/" + fileId;
+}
+
+function resume(row: Upload) {
+  return bucket().resumeMultipartUpload(key(row.file_id), row.handle);
+}
+
+function lengthFor(size: number, part: number) {
+  const offset = (part - 1) * partSize;
+  if (!Number.isSafeInteger(part) || part < 1 || offset >= size)
+    throw new ApiError(400, "Нет такой части файла.");
+  return Math.min(partSize, size - offset);
+}
+
+export async function readFile(me: Person, fileId: string, part: number | null) {
+  const { file_name: name, file_size: size, object_id: objectId } = await visibleFile(me, fileId);
+  const length = part === null ? size : lengthFor(size, part);
+  const object = part === null
+    ? await bucket().get(key(objectId))
+    : await bucket().get(key(objectId), { range: { offset: (part - 1) * partSize, length } });
+  if (!object || object.size !== size) throw new ApiError(404, "Файл недоступен.");
+  return { name, length, body: object.body };
+}
+
+export async function assistantDownload(me: Person, fileId: string, part?: number, metadataOnly = false) {
+  if (typeof metadataOnly !== "boolean" || (metadataOnly && part !== undefined))
+    throw new ApiError(400, "Выберите сведения о файле или номер части.");
+  const { file_name: name, file_size: size, object_id: objectId } = await visibleFile(me, id(fileId));
+  if (metadataOnly || (part === undefined && size > partSize)) {
+    const info = { id: fileId, name, size, partSize, parts: Math.ceil(size / partSize) };
+    return size > partSize
+      ? { ...info, hint: "Для пересылки используйте send_message с fileId. Для чтения укажите номер части в part." }
+      : info;
+  }
+  const length = part === undefined ? size : lengthFor(size, part);
+  const object = part === undefined
+    ? await bucket().get(key(objectId))
+    : await bucket().get(key(objectId), { range: { offset: (part - 1) * partSize, length } });
+  if (!object || object.size !== size) throw new ApiError(404, "Файл недоступен.");
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  if (bytes.length !== length) throw new ApiError(503, "Файл получен не полностью.");
+  const data = encode(bytes);
+  return part === undefined ? { name, data } : { name, data, part, size, partSize };
+}
+
+// expires=0 marks a durable cleanup job. It can never obtain another write lease,
+// and its reserved request id is outside the UUID space accepted from clients.
+const markDiscard = "UPDATE uploads SET expires=0,request_id='discard:' || id,lease=?,lease_until=?, " +
+  "text='',name='',recipient=NULL WHERE NOT EXISTS (SELECT 1 FROM messages " +
+  "WHERE messages.upload_id=uploads.id OR messages.file_id=uploads.file_id OR messages.object_id=uploads.file_id) AND ";
+
+async function discard(row: Upload) {
+  const object = key(row.file_id);
+  try {
+    try {
+      await resume(row).abort();
+    } catch (error) {
+      // NoSuchUpload can mean a previous attempt succeeded or the object was
+      // completed in R2 before a worker stopped. Unknown failures are retryable.
+      const e = error as { code?: number; status?: number };
+      if (e?.code !== 10024 && e?.status !== 404 && !(await bucket().head(object))) return;
+    }
+    // R2 delete is idempotent and removes an unpublished object after a lost complete().
+    await bucket().delete(object);
+    await database().prepare("DELETE FROM uploads WHERE id=? AND expires=0 AND lease=?")
+      .bind(row.id, row.lease).run();
+  } catch {
+    // Leave this job in D1. A subsequent start can retry once the cleanup lease expires.
+  }
+}
+
+async function reap(owner: string) {
+  const now = Date.now();
+  const expired = await database().prepare(
+    markDiscard + "((owner=? AND expires>0 AND expires<=? AND lease_until<=?) OR id IN " +
+    "(SELECT id FROM uploads WHERE expires<=? AND lease_until<=? ORDER BY lease_until,expires LIMIT 4)) RETURNING *"
+  ).bind("discard:" + crypto.randomUUID(), now + leaseTime, owner, now, now, now, now).all<Upload>();
+  for (const row of expired.results) await discard(row);
+}
+
+export async function start(me: Person, input: Record<string, unknown>, source: Source = "chat") {
+  const roomId = id(input.roomId);
+  await requireMember(roomId, me.id);
+  if (input.recipientId === undefined || (source === "ai" && typeof input.recipientId !== "string"))
+    throw new ApiError(400, "Укажите адресата или весь чат.");
+  const delivery = source === "ai" && input.recipientId === "@all" ? { ...input, recipientId: null } : input;
+  const { requestId, recipient, text } = await validateDelivery(me, roomId, delivery);
+  const name = fileName(input.name);
+  const size = input.size;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1)
+    throw new ApiError(400, "Укажите размер непустого файла в байтах.");
+  if (size > maxSize) throw new ApiError(413, "Файл больше 4 ГиБ.");
+  // Keep the 1.2 signature for manual retries, with a separate namespace for AI writes.
+  const kind = source === "ai" ? "multipart-ai" : "multipart";
+  const signature = await hash(JSON.stringify([kind, roomId, recipient, text, name, size]));
+
+  const db = database();
+  async function replay() {
+    // Look up pending first: publishing moves an upload to messages in a single transaction.
+    const pending = await db.prepare("SELECT id,signature FROM uploads WHERE owner=? AND request_id=?")
+      .bind(me.id, requestId).first<{ id: string; signature: string }>();
+    if (pending) {
+      if (pending.signature !== signature) throw new ApiError(409, conflict);
+      return { uploadId: pending.id, partSize };
+    }
+    const sent = await db.prepare("SELECT * FROM messages WHERE sender_id=? AND request_id=?")
+      .bind(me.id, requestId).first<MessageRow>();
+    if (sent && sent.signature !== signature) throw new ApiError(409, conflict);
+    return sent ? { message: message(sent) } : null;
+  }
+
+  await reap(me.id);
+  const prior = await replay();
+  if (prior) return prior;
+
+  const limit = new ApiError(429, "У вас уже четыре загрузки. Завершите или отмените одну из них. " +
+    "Место освободится через час после передачи последней части.");
+  const pending = await db.prepare("SELECT COUNT(*) AS n FROM uploads WHERE owner=? AND expires>0").bind(me.id).first<number>("n");
+  if (pending !== null && pending >= maxPending) throw limit;
+
+  const uploadId = crypto.randomUUID();
+  const fileId = crypto.randomUUID();
+  const remote = await bucket().createMultipartUpload(key(fileId));
+  let created;
+  try {
+    // Check both the quota and the legacy send path inside the atomic reservation.
+    created = await db.prepare(
+      "INSERT INTO uploads (id,owner,room_id,recipient,text,request_id,signature,name,size,file_id,handle,expires,source) " +
+      "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM uploads WHERE owner=? AND expires>0)<? " +
+      "AND NOT EXISTS (SELECT 1 FROM messages WHERE sender_id=? AND request_id=?) " +
+      "ON CONFLICT(owner,request_id) DO NOTHING RETURNING id"
+    ).bind(uploadId, me.id, roomId, recipient, text, requestId, signature, name, size, fileId,
+      remote.uploadId, Date.now() + lifetime, source, me.id, maxPending, me.id, requestId).first();
+  } catch (error) {
+    // Resolve an ambiguous commit before aborting the corresponding R2 upload.
+    const saved = await db.prepare("SELECT 1 FROM uploads WHERE id=?").bind(uploadId).first();
+    if (!saved) await remote.abort();
+    throw error;
+  }
+  if (created) return { uploadId, partSize };
+  await remote.abort();
+  const concurrent = await replay();
+  if (concurrent) return concurrent;
+  throw limit;
+}
+
+async function completed(me: Person, uploadId: string, source: Source) {
+  const row = await database().prepare(
+    "SELECT * FROM messages WHERE upload_id=? AND sender_id=? AND source=? " +
+    "AND EXISTS (SELECT 1 FROM members WHERE members.room_id=messages.room_id AND user_id=?)"
+  ).bind(uploadId, me.id, source, me.id).first<MessageRow>();
+  return row ? { message: message(row) } : null;
+}
+
+// Serialize only this upload. A unique lease fences late writes after a worker restart.
+async function claim(me: Person, uploadId: string, operation: "part" | "complete", source: Source) {
+  const now = Date.now();
+  return database().prepare(
+    "UPDATE uploads SET lease=?,lease_until=? WHERE id=? AND owner=? AND source=? AND lease_until<=? AND expires>? " +
+    "AND EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.owner) " +
+    "AND (recipient IS NULL OR EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.recipient)) " +
+    "RETURNING *"
+  ).bind(operation + ":" + crypto.randomUUID(), now + leaseTime, uploadId, me.id, source, now, now).first<Upload>();
+}
+
+async function unavailable(me: Person, uploadId: string, source: Source): Promise<never> {
+  const row = await database().prepare("SELECT 1 FROM uploads WHERE id=? AND owner=? AND source=? AND expires>? AND lease_until>?")
+    .bind(uploadId, me.id, source, Date.now(), Date.now()).first();
+  if (row) throw new ApiError(409, busy);
+  throw new ApiError(404, missing);
+}
+
+async function release(row: Upload, progressed = false) {
+  await database().prepare(
+    "UPDATE uploads SET lease=NULL,lease_until=0,expires=COALESCE(?,expires) WHERE id=? AND lease=?"
+  ).bind(progressed ? Date.now() + lifetime : null, row.id, row.lease).run();
+}
+
+export async function putPart(me: Person, uploadId: string, part: number, bytes: Uint8Array<ArrayBuffer>, source: Source = "chat") {
+  const row = await claim(me, uploadId, "part", source);
+  if (!row) return unavailable(me, uploadId, source);
+  const db = database();
+  let progressed = false;
+  try {
+    const expected = lengthFor(row.size, part);
+    if (bytes.length !== expected)
+      throw new ApiError(bytes.length > expected ? 413 : 400, "Размер части не совпадает с заявленным.");
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const fingerprint = btoa(String.fromCharCode(...digest));
+    const existing = await db.prepare("SELECT digest FROM upload_parts WHERE upload_id=? AND part=?")
+      .bind(row.id, part).first<string>("digest");
+    if (existing !== null) {
+      if (existing !== fingerprint) throw new ApiError(409, "Эта часть уже загружена с другими данными.");
+      return { ok: true };
+    }
+
+    const { etag } = await resume(row).uploadPart(part, bytes);
+    const saved = await db.prepare(
+      "INSERT INTO upload_parts (upload_id,part,digest,etag) SELECT id,?,?,? FROM uploads WHERE id=? AND lease=? RETURNING part"
+    ).bind(part, fingerprint, etag, row.id, row.lease).first();
+    if (!saved) throw new ApiError(409, busy);
+    progressed = true;
+    return { ok: true };
+  } finally {
+    await release(row, progressed);
+  }
+}
+
+export async function complete(me: Person, uploadId: string, source: Source = "chat") {
+  const row = await claim(me, uploadId, "complete", source);
+  if (!row) return (await completed(me, uploadId, source)) ?? unavailable(me, uploadId, source);
+
+  const db = database();
+  let published = false;
+  try {
+    const parts = (await db.prepare("SELECT part AS partNumber,etag FROM upload_parts WHERE upload_id=? ORDER BY part")
+      .bind(uploadId).all<R2UploadedPart>()).results;
+    if (parts.length !== Math.ceil(row.size / partSize) || parts.some((p, i) => p.partNumber !== i + 1))
+      throw new ApiError(409, "Сначала передайте все части файла.");
+
+    // A prior attempt might have completed R2 and lost the response before the SQL commit.
+    const object = await bucket().head(key(row.file_id)) ?? await resume(row).complete(parts);
+    if (object.size !== row.size) throw new ApiError(409, "Размер собранного файла не совпадает с заявленным.");
+
+    // One transaction installs the message and retires the upload (including its parts).
+    // No late abort can acquire a published object through the uploads table.
+    const [result] = await db.batch<MessageRow>([
+      db.prepare(
+        "INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature,file_id,file_name,file_size,upload_id) " +
+        "SELECT ?,room_id,owner,recipient,text,?,source,request_id,signature,file_id,name,size,id FROM uploads " +
+        "WHERE id=? AND owner=? AND lease=? RETURNING *"
+      ).bind(crypto.randomUUID(), Date.now(), row.id, me.id, row.lease),
+      db.prepare("DELETE FROM uploads WHERE id=? AND owner=? AND lease=?").bind(row.id, me.id, row.lease),
+    ]);
+    const sent = result.results[0];
+    if (!sent) return (await completed(me, uploadId, source)) ?? unavailable(me, uploadId, source);
+    published = true;
+    return { message: message(sent) };
+  } finally {
+    if (!published) await release(row);
+  }
+}
+
+export async function abort(me: Person, uploadId: string, source: Source = "chat") {
+  // An in-flight part cannot commit after its lease has been replaced. Keep the
+  // completion lease exclusive until the message is committed or the lease expires.
+  const row = await database().prepare(
+    markDiscard + "id=? AND owner=? AND source=? AND expires>0 AND (lease_until<=? OR lease LIKE 'part:%') RETURNING *"
+  ).bind("discard:" + crypto.randomUUID(), Date.now() + leaseTime, uploadId, me.id, source, Date.now()).first<Upload>();
+  if (!row) return unavailable(me, uploadId, source);
+  await discard(row);
+  return { ok: true };
+}
+
+// Keep the identity, origin of the write and delivery metadata out of the model's
+// control after start. The same boundary applies to the hosted and local tools.
+export async function transferFile(me: Person, input: Record<string, unknown>) {
+  function only(...fields: string[]) {
+    if (Object.keys(input).some(k => k !== "action" && !fields.includes(k)))
+      throw new ApiError(400, "Недопустимый параметр передачи.");
+  }
+  switch (input.action) {
+    case "start":
+      only("roomId", "recipientId", "text", "requestId", "name", "size");
+      return start(me, input, "ai");
+    case "part":
+      only("uploadId", "part", "data");
+      if (typeof input.part !== "number") throw new ApiError(400, "Укажите номер части.");
+      return putPart(me, id(input.uploadId), input.part, decodeFile(input.data), "ai");
+    case "complete":
+      only("uploadId");
+      return complete(me, id(input.uploadId), "ai");
+    case "abort":
+      only("uploadId");
+      return abort(me, id(input.uploadId), "ai");
+    default: throw new ApiError(400, "Неизвестное действие передачи файла.");
+  }
+}

@@ -1,0 +1,475 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace SharedChat;
+
+public partial class MainWindow : Window
+{
+    private ChatService? account;
+    private Person me = null!;
+    private Room[] chats = [];
+    private Room? current;
+    private Person[] members = [];
+    private Person? selected;
+    private LocalFile? attachment;
+    private Outgoing? retry;
+    private readonly List<ChatMessage> messages = [];
+    private readonly Dictionary<string, (string Text, Person? Selected, LocalFile? File, Outgoing? Retry)> drafts = [];
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private CancellationTokenSource? activePoll;
+    private bool working;
+    private bool closed;
+    private bool lost;
+    private bool hasEarlier;
+    private static Visibility Vis(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
+    private Brush Color(string key) => (Brush)FindResource(key);
+    private Style Look(string key) => (Style)FindResource(key);
+    private static string Initial(string text) => string.IsNullOrWhiteSpace(text) ? "#" : StringInfo.GetNextTextElement(text.Trim()).ToUpperInvariant();
+    private static string Short(string value, int length) =>
+        value.Length <= length ? value : value[..length] + "…";
+    private string Display(Person person) => members.Count(x => x.Name == person.Name) > 1
+        ? person.Name + " · " + person.Id[^Math.Min(6, person.Id.Length)..] : person.Name;
+    private string PersonName(string id) =>
+        me.Id == id ? L.Pick("Вы", "You") : members.FirstOrDefault(x => x.Id == id) is Person p ? Display(p) : L.Pick("Участник", "Member");
+    private static string Bytes(long n) => n < 1024 ? L.Pick($"{n} Б", $"{n} B") : n < 1024 * 1024 ? L.Pick($"{n / 1024d:N1} КиБ", $"{n / 1024d:N1} KiB") :
+        n < 1073741824L ? L.Pick($"{n / 1048576d:N1} МиБ", $"{n / 1048576d:N1} MiB") : L.Pick($"{n / 1073741824d:N2} ГиБ", $"{n / 1073741824d:N2} GiB");
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        ApplyLanguage();
+        ApplyLabels();
+        Closing += (_, args) =>
+        {
+            if (transfer == null) return;
+            args.Cancel = true;
+            closeAfterTransfer = true;
+            CancelTransfer(this, new RoutedEventArgs());
+        };
+        PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == Key.Escape && transfer != null)
+            {
+                args.Handled = true;
+                CancelTransfer(this, args);
+            }
+        };
+        timer.Tick += async (_, _) => await Poll();
+        noticeTimer.Tick += HideNotice;
+        Scroller.ScrollChanged += (_, _) =>
+        {
+            if (NearEnd) ToBottom.Visibility = Visibility.Collapsed;
+        };
+    }
+
+    private void ApplyLabels()
+    {
+        SignInLanguage.ToolTip = ShellLanguage.ToolTip = L.Pick("Switch to English", "Переключиться на русский");
+        LoginBrand.Text = ShellBrand.Text = Title;
+        WelcomeTag.Text = L.Pick("Общайтесь вместе", "Chat together");
+        WelcomeDetails.Text = L.Pick(
+            "Приглашайте друзей по коду чата. Делитесь файлами и ответами ИИ со всем чатом или лично.",
+            "Invite friends with a chat code. Share files and AI responses with everyone or send them privately.");
+        LoginTitle.Text = L.Pick("Вход в приложение", "Sign in");
+        LoginIntro.Text = L.Pick("Войдите под своим аккаунтом ChatGPT в браузере и нажмите «Получить код».",
+            "Sign in with your ChatGPT account in the browser and get a one-time code.");
+        LoginButtonLabel.Text = L.Pick("Войти через ChatGPT", "Sign in with ChatGPT");
+        AutomationProperties.SetName(LoginButton, LoginButtonLabel.Text);
+        CodeLabel.Text = L.Pick("Одноразовый код входа в аккаунт", "One-time sign-in code");
+        AutomationProperties.SetName(Code, CodeLabel.Text);
+        CodeHint.Text = L.Pick("10 символов", "10 characters");
+        LoginHint.Text = LoginCodeHelp;
+        PasteCodeButton.Content = PasteInvitation.Content = PasteAnswerButton.Content = L.Pick("Вставить", "Paste");
+        Connect.Content = L.Pick("Продолжить", "Continue");
+        Restore.Content = L.Pick("Повторить подключение", "Reconnect");
+
+        NewChatLabel.Text = L.Pick("Новый чат", "New chat");
+        JoinChatLabel.Text = L.Pick("Войти по коду", "Join with a code");
+        VaultLabel.Text = L.Pick("Файлы для ИИ", "AI Files");
+        AutomationProperties.SetName(NewChatButton, NewChatLabel.Text);
+        AutomationProperties.SetName(JoinChatButton, JoinChatLabel.Text);
+        AutomationProperties.SetName(VaultButton, VaultLabel.Text);
+        VaultButton.ToolTip = L.Pick("Открыть личную папку для передачи файлов через ИИ", "Open your private folder for sharing files via AI");
+        string refresh = L.Pick("Обновить список чатов", "Refresh chats");
+        ReloadButton.ToolTip = refresh;
+        AutomationProperties.SetName(ReloadButton, refresh);
+        RoomsLabel.Text = L.Pick("Мои чаты", "My chats");
+        LogoutButton.ToolTip = L.Pick("Выйти из аккаунта на этом устройстве", "Sign out on this device");
+        AutomationProperties.SetName(LogoutButton, L.Pick("Выйти", "Sign out"));
+        AccountLabel.Text = L.Pick("Мой аккаунт", "My account");
+        HelpButton.Content = L.Pick("ChatGPT Classic и Codex", "ChatGPT Classic and Codex");
+        WelcomeHeader.Text = L.Pick("Начните общение", "Start a conversation");
+        WelcomeIntro.Text = L.Pick(
+            "Создайте чат и поделитесь его кодом. Если вас уже пригласили, введите код от владельца чата.",
+            "Create a chat and share the code. If you have an invitation, enter the code from the chat owner.");
+        WelcomeCreate.Content = L.Pick("Создать чат", "Create chat");
+        WelcomeJoin.Content = JoinChatLabel.Text;
+
+        InviteLabel.Text = L.Pick("Пригласить", "Invite");
+        AutomationProperties.SetName(Invite, InviteLabel.Text);
+        Members.Content = L.Pick("Участники", "Members");
+        VaultSubtitle.Text = L.Pick("Личная папка для вас и подключённого ИИ", "Private to you and your connected AI");
+        VaultHowTo.Text = L.Pick("Как отправить файл лично", "Send a file privately");
+        VaultExample.Text = L.Pick(
+            "Сохраните файл здесь. Откройте нужный чат, подключите Classic и напишите «Отправь Анне файл Отчёт.pdf».",
+            "Save your file here. Open the chat, connect Classic and type “Send file Report.pdf to Anna”.");
+        Earlier.Content = L.Pick("Загрузить предыдущие сообщения", "Load earlier messages");
+        EmptyHeading.Text = L.Pick("Пока нет сообщений", "No messages yet");
+        BlankHint.Text = L.Pick("Напишите первое сообщение.", "Send the first message.");
+        ToBottom.Content = L.Pick("К новым сообщениям", "Jump to latest");
+        RemoveFile.ToolTip = L.Pick("Убрать вложение", "Remove attachment");
+        AttachmentButton.ToolTip = L.Pick("Прикрепить файл до 4 ГиБ", "Attach a file up to 4 GiB");
+        AutomationProperties.SetName(AttachmentButton, L.Pick("Прикрепить файл", "Attach file"));
+        PasteAnswerButton.ToolTip = L.Pick("Вставить ответ из ChatGPT Classic", "Paste a reply from ChatGPT Classic");
+        SendButton.ToolTip = L.Pick("Отправить (Enter)", "Send (Enter)");
+        AutomationProperties.SetName(SendButton, L.Pick("Отправить", "Send"));
+        AutomationProperties.SetName(Draft, L.Pick("Сообщение", "Message"));
+        DraftHint.Text = L.Pick("Напишите сообщение…", "Write a message…");
+        ComposerHelp.ToolTip = L.Pick("Максимальный размер файла — 4 ГиБ (4 294 967 296 байт)", "Maximum file size is 4 GiB (4,294,967,296 bytes)");
+        string close = L.Pick("Закрыть", "Close");
+        CloseShade.ToolTip = close;
+        AutomationProperties.SetName(CloseShade, close);
+        AutomationProperties.SetName(Entry, L.Pick("Поле ввода", "Input"));
+        StopTransfer.Content = L.Pick("Отменить", "Cancel");
+        AutomationProperties.SetName(HideToast, L.Pick("Скрыть уведомление", "Dismiss notification"));
+    }
+
+    private static string LoginCodeHelp => L.Pick("Код действует 3 минуты. Никому его не сообщайте.",
+        "This code expires in 3 minutes. Keep it private.");
+
+    private void ShowNotice(string text)
+    {
+        noticeTimer.Stop();
+        Notice.Text = text;
+        Toast.Visibility = Visibility.Visible;
+        noticeTimer.Start();
+    }
+
+    private void HideNotice(object? sender, EventArgs e)
+    {
+        noticeTimer.Stop();
+        Toast.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        closed = true;
+        DisconnectClassic();
+        activePoll?.Cancel();
+        timer.Stop();
+        noticeTimer.Stop();
+    }
+
+    private void SetEnabled()
+    {
+        bool modal = Shade.Visibility == Visibility.Visible;
+        Shell.IsEnabled = SignIn.IsEnabled = !working && !modal;
+        Shade.IsEnabled = !working;
+        Busy.Visibility = Vis(working);
+    }
+
+    // One foreground operation at a time. Cancel any in-flight refresh before switching rooms or accounts.
+    private async Task Run(Func<Task> action, bool focusDraft = false)
+    {
+        if (working || closed) return;
+        activePoll?.Cancel();
+        HideNotice(null, EventArgs.Empty);
+        working = true;
+        SetEnabled();
+        try { await action(); }
+        catch (ChatError ex)
+        {
+            if (ex.Expired) ResetAccount();
+            ShowNotice(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            ShowNotice(ex switch
+            {
+                HttpRequestException or TaskCanceledException => L.Pick("Нет связи с сервером. Проверьте подключение и повторите попытку.",
+                    "Cannot reach the server. Check your connection and try again."),
+                JsonException => L.Pick("Не удалось прочитать ответ сервера.", "Could not read the server response."),
+                IOException or UnauthorizedAccessException or CryptographicException => L.Pick("Нет доступа к файлу. Проверьте путь и права.",
+                    "Cannot access the file. Check its location and permissions."),
+                COMException => L.Pick("Буфер обмена недоступен. Попробуйте ещё раз.", "Clipboard unavailable. Try again."),
+                _ => L.Pick("Не удалось выполнить действие. Повторите попытку.", "Could not complete the action. Try again.")
+            });
+        }
+        finally
+        {
+            working = false;
+            SetEnabled();
+            if (Shade.IsVisible) FocusDialog();
+            else if (focusDraft && Draft.IsVisible) Draft.Focus();
+        }
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        await Run(async () =>
+        {
+            string? token = SessionStorage.Read();
+            if (token != null)
+            {
+                Restore.Visibility = Visibility.Visible;
+                await StartSession(token);
+            }
+        });
+    }
+
+    private void OpenLogin(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo(ChatService.Origin + "/?desktop=1") { UseShellExecute = true }); }
+        catch { ShowNotice(L.Pick($"Откройте {ChatService.Origin}/?desktop=1 в браузере.", $"Open {ChatService.Origin}/?desktop=1 in your browser.")); }
+    }
+
+    private string OneTimeCode => ChatService.Compact(Code.Text);
+    private void OnCodeChange(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        CodeHint.Visibility = Vis(Code.Text.Length == 0);
+        Connect.IsEnabled = OneTimeCode.Length == 10;
+        bool invitation = OneTimeCode.Length == 16;
+        LoginHint.Text = invitation
+            ? L.Pick("Это код чата. Сначала войдите в аккаунт, затем выберите «Войти по коду».",
+                "This is a chat code. Sign in first, then select “Join with a code”.")
+            : LoginCodeHelp;
+        LoginHint.Foreground = Color(invitation ? "Accent" : "Muted");
+    }
+    private void PasteCode(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string clipboard = Clipboard.GetText().Trim();
+            if (clipboard.Length is < 10 or > 32) { ShowNotice(L.Pick("Скопируйте код входа из 10 символов в браузере.",
+                "Copy the 10-character sign-in code from your browser.")); return; }
+            Code.Text = clipboard;
+            Code.Focus();
+            Code.SelectAll();
+        }
+        catch (COMException) { ShowNotice(L.Pick("Вставьте код с помощью Ctrl + V.", "Paste the code with Ctrl + V.")); }
+    }
+    private void CodeKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Connect.IsEnabled) { e.Handled = true; OnConnect(sender, e); }
+    }
+
+    private async void OnConnect(object sender, RoutedEventArgs e)
+    {
+        await Run(async () =>
+        {
+            string token = await ChatService.Redeem(OneTimeCode);
+            Code.Clear();
+            SessionStorage.Save(token);
+            Restore.Visibility = Visibility.Visible;
+            await StartSession(token);
+        }, true);
+    }
+
+    private async Task StartSession(string token)
+    {
+        var client = new ChatService(token);
+        var home = await client.Home();
+        account = client;
+        me = home.Me;
+        chats = home.Rooms;
+        MyInitial.Text = Initial(me.Name);
+        MyName.Text = me.Name;
+        MyName.ToolTip = me.Name;
+        Restore.Visibility = SignIn.Visibility = Visibility.Collapsed;
+        Shell.Visibility = Visibility.Visible;
+        timer.Start();
+        await SelectChat(chats.FirstOrDefault(r => !r.IsVault));
+    }
+
+    private void ResetAccount()
+    {
+        timer.Stop();
+        activePoll?.Cancel();
+        DisconnectClassic();
+        account = null;
+        current = null;
+        me = null!;
+        lost = false;
+        selected = null;
+        attachment = null;
+        retry = null;
+        chats = [];
+        members = [];
+        messages.Clear();
+        drafts.Clear();
+        Rooms.Children.Clear();
+        Feed.Children.Clear();
+        Code.Clear();
+        Draft.Clear();
+        MyName.Text = MyInitial.Text = ChatInitial.Text = ChatTitle.Text = "";
+        MyName.ToolTip = RemoveFile.Content = Recipient.Content = null;
+        Shell.Visibility = Conversation.Visibility = Restore.Visibility = Visibility.Collapsed;
+        Welcome.Visibility = SignIn.Visibility = Visibility.Visible;
+        Dismiss();
+        try { SessionStorage.Forget(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowNotice(L.Pick("Не удалось удалить файл сеанса.", "Could not delete the session file.")); }
+    }
+
+    private void OnLogout(object sender, RoutedEventArgs e)
+    {
+        Dialog(L.Pick("Выйти из аккаунта?", "Sign out?"), L.Pick("Программа и локальный модуль Codex завершат сеанс на этом компьютере. Черновики будут удалены. В браузере вы останетесь в системе.",
+            "This will sign you out of this app and its local Codex plugin on this computer and delete your drafts. You’ll stay signed in to your browser."),
+            L.Pick("Выйти", "Sign out"), async () =>
+            {
+                try { await account!.Logout(); }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ChatError or JsonException)
+                {
+                    if (ex is not ChatError { Expired: true })
+                        ShowNotice(L.Pick("Локальный сеанс удалён. Сервер не подтвердил отзыв доступа.",
+                            "The local session was removed. The server did not confirm that access was revoked."));
+                }
+                ResetAccount();
+            });
+    }
+
+    private async void RefreshRooms(object sender, RoutedEventArgs e) =>
+        await Run(async () =>
+        {
+            var home = await account!.Home();
+            chats = home.Rooms;
+            if (current == null || !chats.Any(r => r.Id == current.Id)) await SelectChat(chats.FirstOrDefault(r => !r.IsVault));
+            else { RenderRooms(); await Refresh(); }
+        });
+
+    private async void OnVault(object sender, RoutedEventArgs e) => await Run(OpenVault, true);
+
+    private async Task OpenVault()
+    {
+        // Never create a vault as a side effect of logging in or refreshing the chat list.
+        var room = await account!.Vault();
+        if (!room.IsVault || room.OwnerId != me.Id) throw new ChatError(L.Pick("Не удалось открыть личную папку.", "Could not open your private folder."));
+        await OpenChat(room);
+    }
+
+    private async Task OpenChat(Room room)
+    {
+        Dismiss();
+        chats = [room, .. chats.Where(r => r.Id != room.Id)];
+        await SelectChat(room);
+    }
+
+    private async Task SelectChat(Room? room)
+    {
+        if (current != null) drafts[current.Id] = (Draft.Text, selected, attachment, retry);
+        current = room;
+        members = [];
+        selected = null;
+        RefreshClassic();
+        messages.Clear();
+        Feed.Children.Clear();
+        Earlier.Visibility = ToBottom.Visibility = Blank.Visibility = Visibility.Collapsed;
+        hasEarlier = false;
+        Conversation.Visibility = Vis(room != null);
+        Welcome.Visibility = Vis(room == null);
+        RenderRooms();
+        if (room == null) return;
+        ChatInitial.Text = room.IsVault ? L.Pick("ИИ", "AI") : Initial(room.Name);
+        ChatTitle.Text = room.IsVault ? VaultLabel.Text : room.Name;
+        ChatTitle.ToolTip = ChatTitle.Text;
+        Members.Content = L.Pick("Участники", "Members");
+        Invite.Visibility = Vis(!room.IsVault && room.OwnerId == me.Id);
+        Members.Visibility = Recipient.Visibility = Vis(!room.IsVault);
+        VaultSubtitle.Visibility = VaultGuide.Visibility = Vis(room.IsVault);
+        DraftHint.Text = room.IsVault ? L.Pick("Подпись к файлу или заметка…", "File caption or note…") : L.Pick("Напишите сообщение…", "Write a message…");
+        string submit = room.IsVault ? L.Pick("Сохранить в личной папке", "Save to AI Files") : L.Pick("Отправить", "Send");
+        SendButton.ToolTip = submit + " (Enter)";
+        AutomationProperties.SetName(SendButton, submit);
+        SendGlyph.Text = room.IsVault ? "\uE74E" : "\uE724";
+        BlankGlyph.Text = room.IsVault ? "\uE8B7" : "\uE8BD";
+        ComposerHelp.Text = (room.IsVault ? L.Pick("Enter для сохранения", "Enter to save") : L.Pick("Enter для отправки", "Enter to send")) +
+            L.Pick("  ·  Shift + Enter для новой строки  ·  Файл до 4 ГиБ",
+                "  ·  Shift + Enter for a new line  ·  Files up to 4 GiB");
+        var saved = drafts.GetValueOrDefault(room.Id);
+        Draft.Text = saved.Text ?? "";
+        Draft.CaretIndex = Draft.Text.Length;
+        selected = room.IsVault ? null : saved.Selected;
+        attachment = saved.File;
+        retry = saved.Retry;
+        DisplayRecipient();
+        DisplayFile();
+        await Refresh();
+    }
+
+    private async Task Poll()
+    {
+        if (working || current == null || activePoll != null || !IsActive || closed || Shade.IsVisible) return;
+        using var cts = new CancellationTokenSource();
+        activePoll = cts;
+        try
+        {
+            await Refresh(cts.Token);
+            if (lost) ShowNotice(L.Pick("Соединение восстановлено.", "Connection restored."));
+            lost = false;
+        }
+        catch (Exception) when (cts.IsCancellationRequested) { }
+        catch (ChatError ex) when (ex.Expired) { ResetAccount(); ShowNotice(ex.Message); }
+        catch
+        {
+            if (!lost) ShowNotice(L.Pick("Связь прервана. Повторим подключение автоматически.",
+                "Connection lost. We’ll reconnect automatically."));
+            lost = true;
+        }
+        finally { activePoll = null; }
+    }
+
+    private async Task Refresh(CancellationToken ct = default)
+    {
+        var page = await account!.Read(current!.Id, ct: ct);
+        ct.ThrowIfCancellationRequested();
+        bool hadMessages = messages.Count > 0;
+        bool atEnd = !hadMessages || NearEnd;
+        bool peopleChanged = !members.SequenceEqual(page.Members);
+        members = page.Members;
+        Members.Content = L.Pick($"Участники · {members.Length}", $"Members · {members.Length}");
+        if (selected != null) selected = members.FirstOrDefault(p => p.Id == selected.Id) ?? selected;
+        DisplayRecipient();
+        if (peopleChanged) RefreshClassic();
+
+        // Preserve previously loaded pages. If over a page arrived while offline, switch to the new tail.
+        int overlap = hadMessages ? messages.FindIndex(m => m.Id == page.Messages.FirstOrDefault()?.Id) : -1;
+        if (overlap < 0)
+        {
+            messages.Clear();
+            hasEarlier = page.More;
+            overlap = 0;
+        }
+        bool unchanged = messages.Skip(overlap).SequenceEqual(page.Messages);
+        if (!unchanged || peopleChanged || !hadMessages)
+        {
+            messages.RemoveRange(overlap, messages.Count - overlap);
+            messages.AddRange(page.Messages);
+            RenderFeed(atEnd, showJump: hadMessages && !atEnd && !unchanged);
+        }
+    }
+
+    private async void ReadOlder(object sender, RoutedEventArgs e) =>
+        await Run(async () =>
+        {
+            if (messages.Count == 0) return;
+            var page = await account!.Read(current!.Id, messages[0].Id);
+            double distance = Scroller.ExtentHeight - Scroller.VerticalOffset;
+            messages.InsertRange(0, page.Messages);
+            hasEarlier = page.More;
+            RenderFeed(false);
+            Scroller.UpdateLayout();
+            Scroller.ScrollToVerticalOffset(Scroller.ExtentHeight - distance);
+        });
+}

@@ -1,0 +1,39 @@
+param([Parameter(Mandatory=$true)][ValidateRange(1,65535)][int]$Port)
+# Simulate Sites identity against a local test Worker only. No account data is read from the Windows profile.
+$ErrorActionPreference = 'Stop'
+$root = Join-Path $PSScriptRoot 'obj\local-smoke'
+[void][System.IO.Directory]::CreateDirectory($root)
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+foreach ($file in 'App.xaml','app.ico','MainWindow.xaml','App.xaml.cs','Connections.cs','ClassicPanel.cs','ClassicAction.cs',
+    'ClassicCommand.cs','ClassicDelivery.cs','ClassicMonitor.cs','ClassicSources.cs','ServiceEnglish.cs','Dialogs.cs','MainWindow.xaml.cs',
+    'Messages.cs','Transfers.cs') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file) -Force
+}
+$source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ChatService.cs'))
+$source = $source.Replace('ApiOrigin = Origin;', 'ApiOrigin = "http://127.0.0.1:' + $Port + '";').Replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)', 'AppContext.BaseDirectory')
+if ($source -notmatch 'ApiOrigin = "http://127\.0\.0\.1:' -or $source -match 'LocalApplicationData' -or $source -match 'ApiOrigin = Origin;') { throw 'Unexpected source' }
+[IO.File]::WriteAllText((Join-Path $root 'ChatService.cs'),$source,$utf8)
+$locale = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Language.cs'))
+$locale = $locale.Replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)', 'AppContext.BaseDirectory')
+if ($locale -match 'LocalApplicationData' -or $locale -notmatch 'AppContext\.BaseDirectory') { throw 'Language settings must stay inside the local smoke project' }
+[IO.File]::WriteAllText((Join-Path $root 'Language.cs'),$locale,$utf8)
+$proj = @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SharedChat</RootNamespace>
+    <StartupObject>SharedChat.Smoke</StartupObject>
+  </PropertyGroup>
+  <ItemGroup><Resource Include="app.ico"/></ItemGroup>
+</Project>
+'@
+[IO.File]::WriteAllText((Join-Path $root 'Smoke.csproj'),$proj,$utf8)
+foreach ($test in 'Smoke.cs','CommandTests.cs') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot ($test + '.txt')) -Destination (Join-Path $root $test) -Force
+}
+dotnet run --project (Join-Path $root 'Smoke.csproj') -- $Port
+if ($LASTEXITCODE -ne 0) { throw 'Desktop smoke failed.' }

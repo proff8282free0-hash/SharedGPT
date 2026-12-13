@@ -1,0 +1,239 @@
+using System.IO;
+
+namespace SharedChat;
+
+// Compiled only by test.ps1 in the isolated local smoke project.
+internal static class CommandTests
+{
+    private static void Require(bool ok, string description)
+    {
+        if (!ok) throw new Exception("Classic: " + description);
+    }
+
+    private static async Task MustRefuse(string description, Func<Task> action, params string[] secrets)
+    {
+        try { await action(); }
+        catch (ChatError ex)
+        {
+            Require(!ex.Expired && !ex.Transient, description + " failed for an unrelated reason");
+            Require(!secrets.Any(s => ex.Message.Contains(s, StringComparison.OrdinalIgnoreCase)),
+                description + " disclosed an internal identifier");
+            return;
+        }
+        throw new Exception("Classic accepted " + description);
+    }
+
+    internal static void CheckParsingAndTurns()
+    {
+        Person self = new("member-112233", "Мария");
+        Person ivan = new("member-ab1234", "Иван");
+        Person anna = new("member-de4567", "Анна");
+        Person full = new("member-ed7689", "Иван Петров");
+        Person nick = new("member-abc777", "ivanDev");
+        Person latin = new("member-872211", "Ivan");
+        Person[] roster = [self, ivan, anna, nick];
+        void Match(string prompt, CommandKind kind, Person recipient, string payload = "", Person[]? people = null)
+        {
+            var command = ClassicCommand.Parse(prompt) ?? throw new Exception("Classic did not parse: " + prompt);
+            Require(command.Kind == kind && command.Payload == payload, "wrong command or payload: " + prompt);
+            Require(command.Resolve(people ?? roster, self.Id).Id == recipient.Id, "wrong recipient: " + prompt);
+        }
+        void Refuse(string prompt, Person[]? people = null)
+        {
+            var command = ClassicCommand.Parse(prompt);
+            if (command == null) return;
+            try { command.Resolve(people ?? roster, self.Id); }
+            catch (ChatError) { return; }
+            throw new Exception("Classic interpreted unsafe command: " + prompt);
+        }
+
+        Match("Отправь Ивану этот файл", CommandKind.ThisFile, ivan);
+        Match("Перешли Анне этот файл", CommandKind.ThisFile, anna);
+        Match("Отправь этот файл Ивану", CommandKind.ThisFile, ivan);
+        Match("Отправь Ивану файл отчёт.pdf", CommandKind.NamedFile, ivan, "отчёт.pdf");
+        Match("Отправь Ивану сообщение: Готово", CommandKind.Message, ivan, "Готово");
+        Match("Отправь Ивану: Готово", CommandKind.Message, ivan, "Готово");
+        Match("Отправь Ивану этот ответ", CommandKind.LastAnswer, ivan);
+        Match("Отправь Ивану ответ: вопрос", CommandKind.NextAnswer, ivan, "вопрос");
+        Match("Отправь Ивану ответ файлом: вопрос", CommandKind.NextAnswerFile, ivan, "вопрос");
+        Match("Отправь @ivanDev этот файл", CommandKind.ThisFile, nick);
+        Match("Отправь @ab1234 этот файл", CommandKind.ThisFile, ivan, people: [self, ivan, full]);
+        Match("Отправь Ивану Петрову файл «Итоги работы.pdf»", CommandKind.NamedFile, full,
+            "Итоги работы.pdf", [self, ivan, full]);
+        Match("Отправь Иван Петров этот ответ", CommandKind.LastAnswer, full, people: [self, ivan, full]);
+        Match("Отправь Ивану этот файл", CommandKind.ThisFile, latin, people: [self, latin]);
+        Match("Отправь @Ivan этот файл", CommandKind.ThisFile, latin, people: [self, ivan, latin]);
+
+        Require(ClassicCommand.Parse("Расскажи, как делиться файлами") == null, "ordinary question parsed");
+        foreach (var prompt in new[] {
+            "", "Отправь", "Отправь файл", "Отправь Ивану:", "Отправь Ивану сообщение:",
+            "Отправь Ивану ответ:", "Отправь Ивану ответ файлом:", "Отправь Ивану файл",
+            "Отправь всем этот файл", "Отправь @all этот файл", "Отправь Ивану и Анне этот файл",
+            "Отправь Ивану, Анне этот файл", "Отправь Ивану этот файл и Анне этот ответ",
+            "Объясни: Отправь Ивану этот файл", "«Отправь Ивану этот файл»", "Не отправь Ивану этот файл",
+            "Если можно, отправь Ивану этот файл", "Отправь Ивану этот файл, если он согласен",
+            "Отправь Ивану этот файл\nОтправь Анне этот файл", "Отправь Ивану файл ../отчёт.pdf",
+            @"Отправь Ивану файл C:\private\отчёт.pdf", @"Отправь Ивану файл ..\отчёт.pdf",
+            "Отправь Ивану файл https://example.invalid/a.bin", "Отправь Ивану файл «»",
+            "Отправь Марии этот файл", "Отправь @112233 этот файл", "Отправь @ivan этот файл",
+            "Отправь Ивановичу этот файл", "Отправь неизвестному этот файл"
+        }) Refuse(prompt);
+        const string send = "Отправь Ивану этот файл";
+        Refuse(send, [self, ivan, full]);
+        Refuse(send, [self, ivan, latin]);
+        Refuse(send, [self, full, new Person("other-aabbcc", "Иван Смирнов")]);
+        Refuse(send, [self, ivan, new Person("other-aabbcc", "Иван")]);
+        Refuse(send, [self, new Person("other-aabbcc", "Иванов")]);
+        Refuse("Отправь @ab1234 этот файл", [self, ivan, new Person("other-ab1234", "Пётр")]);
+        Refuse("Отправь Ивану: Отчёт готов, Анне: завтра");
+        Refuse("Отправь Ивану: Привет и Анне: пока");
+        Refuse("Отправь этот файл @ivanDev.");
+        Refuse(@"Отправь Ивану: Данные в C:\private\отчёт.pdf");
+        Refuse("Отправь Ивану: Данные в /tmp/отчёт.pdf");
+        Match("Отправь Ивану: Время 13:15", CommandKind.Message, ivan, "Время 13:15");
+        Match("Отправь Ивану: https://example.invalid/path", CommandKind.Message, ivan, "https://example.invalid/path");
+
+        Person john = new("member-ce9812", "John");
+        Person smith = new("member-be7443", "John Smith");
+        Person[] english = [self, john, anna, nick];
+        Match("Send this file to John", CommandKind.ThisFile, john, people: english);
+        Match("Send John this file", CommandKind.ThisFile, john, people: english);
+        Match("Forward this file to John", CommandKind.ThisFile, john, people: english);
+        Match("Send John file report.pdf", CommandKind.NamedFile, john, "report.pdf", english);
+        Match("Send file report.pdf to John", CommandKind.NamedFile, john, "report.pdf", english);
+        Match("Send John: Hi", CommandKind.Message, john, "Hi", english);
+        Match("Send a message to John: Hi", CommandKind.Message, john, "Hi", english);
+        Match("Send this answer to John", CommandKind.LastAnswer, john, people: english);
+        Match("Send John the answer: question", CommandKind.NextAnswer, john, "question", english);
+        Match("Send John the answer as a file: question", CommandKind.NextAnswerFile, john, "question", english);
+        Match("Send this file to @John", CommandKind.ThisFile, john, people: [self, john, smith]);
+        Match("Send this file to @ce9812", CommandKind.ThisFile, john, people: [self, john, smith]);
+        Match("Send this file to John Smith", CommandKind.ThisFile, smith, people: [self, john, smith]);
+        foreach (var prompt in new[] {
+            "Send John:", "Send John the answer:", "Send John the answer as a file:",
+            "Send this file to everyone", "Send this file to @all", "Send this file to John and Anna",
+            "Send John this file and send Anna this answer", "Send this file to John, Anna",
+            "If possible, send John this file", "Send John this file if he agrees",
+            "Can you explain: Send John this file", "Don't send John this file",
+            "Send John: Hi, Anna: Bye", "Send John: Hi and Anna: Bye",
+            "Send John: Hi\nSend Anna: Bye", "Send file ../report.pdf to John",
+            @"Send John file C:\private\report.pdf", @"Send John: See C:\private\report.pdf",
+            "Send this file to @John.", "Send this file to @112233"
+        }) Refuse(prompt, english);
+        Refuse("Send John this file", [self, john, smith]);
+        Refuse("Send John this file", [self, john, new Person("other-aabbcc", "John")]);
+        Refuse("Send this file to @ce9812", [self, john, new Person("other-ce9812", "Another")]);
+
+        // A submitted turn must be new, from the original visible document,
+        // and match the actual draft. A reordered or recycled UI ID is insufficient.
+        string[] old = ["u1", "u2"];
+        string[] fresh = ["u1", "u2", "u3"];
+        bool New(string draft, string actual, string[] before, string[] now,
+            bool doc = true, bool dialog = true, bool foreground = true) =>
+            ClassicWindows.MatchesNewTurn(draft, actual, before, now, doc, dialog, foreground);
+        Require(New(send, send, [], ["first"]) && New(send, send, old, fresh), "valid new turn rejected");
+        Require(!New("", "", old, fresh) && !New("  ", "  ", old, fresh) &&
+            !New(send, "Отправь Анне этот файл", old, fresh) && !New(send, send + "!", old, fresh),
+            "missing or changed user text accepted");
+        Require(!New(send, send, old, fresh, doc: false) && !New(send, send, old, fresh, dialog: false) &&
+            !New(send, send, old, fresh, foreground: false), "changed context accepted");
+        foreach (string[] now in new string[][] {
+            [], ["u1"], old, ["u1", "u2", "u3", "u4"], ["u2", "u1", "u3"],
+            ["u1", "other", "u3"], ["u1", "u2", "u1"], ["u1", "u2", "u2"]
+        }) Require(!New(send, send, old, now), "old, duplicated or changed UI turn accepted");
+        Console.WriteLine("OK Classic RU/EN grammar, person disambiguation, explicit recipients, rejected unsafe commands and fresh-turn guard");
+    }
+
+    internal static async Task CheckMissingVault(ChatService service)
+    {
+        await MustRefuse("missing vault", () => service.ClassicFile(null, CancellationToken.None));
+        Require(!(await service.Home()).Rooms.Any(r => r.IsVault), "a file lookup created a vault");
+    }
+
+    internal static Task CheckEmptyVault(ChatService service) =>
+        MustRefuse("empty vault", () => service.ClassicFile(null, CancellationToken.None));
+
+    internal static async Task CheckDelivery(ChatService sender, ChatService recipient, ChatService observer,
+        Room room, Room vault, Attachment personal, Attachment inChat, string destination, byte[] payload)
+    {
+        var ct = CancellationToken.None;
+        var user = (await sender.Home()).Me;
+        var target = (await recipient.Home()).Me;
+        var before = (await recipient.Read(room.Id)).Messages.Length;
+        var outside = (await observer.Read(room.Id)).Messages.Length;
+        var members = (await sender.Read(room.Id)).Members;
+        Require(inChat.Id != personal.Id && inChat.Name == personal.Name, "fixture lacks same-named non-vault file");
+        foreach (var invalid in new[] { "", "  ", "нет.bin", "Другой/Образец.bin", @"..\Образец.bin", @"C:\Образец.bin" })
+            await MustRefuse("invalid vault lookup", () => sender.ClassicFile(invalid, ct), personal.Id);
+        foreach (var bad in new[] { "", "  ", "@all", "@ALL", " @all ", " " + target.Id, user.Id })
+            await MustRefuse("ambiguous target", () => sender.ForwardClassic(room.Id, bad, personal, Guid.NewGuid(), ct));
+        await MustRefuse("vault as destination", () => sender.ForwardClassic(vault.Id, target.Id, personal, Guid.NewGuid(), ct));
+        await MustRefuse("empty request id", () => sender.ForwardClassic(room.Id, target.Id, personal, Guid.Empty, ct));
+        await MustRefuse("file from a shared room", () =>
+            sender.ForwardClassic(room.Id, target.Id, inChat, Guid.NewGuid(), ct), inChat.Id, personal.Id);
+        await MustRefuse("changed file metadata", () =>
+            sender.ForwardClassic(room.Id, target.Id, personal with { Size = personal.Size - 1 }, Guid.NewGuid(), ct));
+        var cancelled = new CancellationToken(true);
+        try { await sender.ClassicFile(null, cancelled); throw new Exception("Cancelled lookup succeeded"); }
+        catch (OperationCanceledException) { }
+        try { await sender.ForwardClassic(room.Id, target.Id, personal, Guid.NewGuid(), cancelled);
+            throw new Exception("Cancelled forward succeeded"); }
+        catch (OperationCanceledException) { }
+        Require((await recipient.Read(room.Id)).Messages.Length == before, "failed command delivered a file");
+
+        // Keep the sole attachment outside the newest page, surrounded by text.
+        for (int i = 0; i < 51; i++)
+            await sender.Send(new SendRequest(vault.Id, null, $"Заметка {i}", null, Guid.NewGuid()));
+        var newest = await sender.Read(vault.Id);
+        Require(newest.More && newest.Messages.All(m => m.File == null), "pagination fixture incomplete");
+        // The helper can locate a sole file, but only an explicit filename is
+        // used for a command that obtains its source from the private vault.
+        Require(await sender.ClassicFile(null, ct) == personal, "single file on older page was not found");
+        var command = ClassicCommand.Parse("Отправь Ивану файл «Образец.bin»") ?? throw new Exception("File command ignored");
+        var person = command.Resolve(members, user.Id);
+        Require(command.Kind == CommandKind.NamedFile && person.Id == target.Id, "wrong resolved destination");
+        var chosen = await sender.ClassicFile(command.Payload, ct);
+        Require(chosen == personal, "named file not found");
+        var english = ClassicCommand.Parse("Send file Образец.bin to Иван") ?? throw new Exception("English file command ignored");
+        Require(english.Kind == CommandKind.NamedFile && english.Resolve(members, user.Id) == person &&
+            await sender.ClassicFile(english.Payload, ct) == chosen, "English recipient or filename changed");
+        var requestId = Guid.NewGuid();
+        var delivery = await sender.ForwardClassic(room.Id, person.Id, chosen, requestId, ct);
+        var replay = await sender.ForwardClassic(room.Id, person.Id, chosen, requestId, ct);
+        var received = (await recipient.Read(room.Id)).Messages;
+        Require(delivery == replay && received.Length == before + 1 && received.Last() == delivery,
+            "expected one exact delivery after retry");
+        if (delivery is not { Source: "ai", File: Attachment grant } || delivery.SenderId != user.Id ||
+            delivery.RecipientId != person.Id || grant.Id == personal.Id || grant.Name != chosen.Name || grant.Size != chosen.Size)
+            throw new Exception("Classic forwarded the wrong file or original grant");
+        await recipient.SaveAttachment(grant, destination, _ => { }, ct);
+        Require(File.ReadAllBytes(destination).SequenceEqual(payload), "forwarded bytes differ");
+        Require((await observer.Read(room.Id)).Messages.Length == outside, "third account saw a delivery");
+        await MustRefuse("third-party download", () => observer.SaveAttachment(grant, destination, _ => { }, ct));
+        await MustRefuse("original grant after forwarding", () => recipient.SaveAttachment(personal, destination, _ => { }, ct));
+
+        var extra = await sender.Send(new SendRequest(vault.Id, null, "", new FileData("Другой.bin", [1]), Guid.NewGuid()));
+        await MustRefuse("ambiguous this file", () => sender.ClassicFile(null, ct), personal.Id, extra.File!.Id);
+        var named = ClassicCommand.Parse("Отправь Ивану файл «ОБРАЗЕЦ.BIN»") ?? throw new Exception("Named file command ignored");
+        Require(named.Kind == CommandKind.NamedFile && named.Resolve(members, user.Id) == target &&
+            await sender.ClassicFile(named.Payload, ct) == personal, "named file not found on older page");
+        var duplicate = await sender.Send(new SendRequest(vault.Id, null, "", new FileData("ОБРАЗЕЦ.BIN", [2]), Guid.NewGuid()));
+        await MustRefuse("duplicate filename across pages", () =>
+            sender.ClassicFile(named.Payload, ct), personal.Id, duplicate.File!.Id);
+        await MustRefuse("ambiguous file after selection", () =>
+            sender.ForwardClassic(room.Id, target.Id, chosen, Guid.NewGuid(), ct), personal.Id, duplicate.File!.Id);
+        Require((await recipient.Read(room.Id)).Messages.Length == before + 1, "duplicate-name check sent a message");
+        const string literal = "Ready at 13:15. Отчёт готов.";
+        var direct = ClassicCommand.Parse("Send a message to Иван: " + literal) ??
+            throw new Exception("English message command ignored");
+        var destinationUser = direct.Resolve(members, user.Id);
+        Require(direct.Kind == CommandKind.Message && destinationUser == target && direct.Payload == literal,
+            "English command changed the target or translated the payload");
+        var sent = await sender.SendFromClassic(room.Id, destinationUser.Id, direct.Payload, null, Guid.NewGuid(), _ => { }, ct);
+        var final = (await recipient.Read(room.Id)).Messages;
+        Require(final.Length == before + 2 && final.Last() == sent && sent.Text == literal && sent.Source == "ai" &&
+            sent.RecipientId == target.Id && sent.SenderId == user.Id && (await observer.Read(room.Id)).Messages.Length == outside,
+            "English message delivery or privacy mismatch");
+        Console.WriteLine("OK Classic vault lookup across pages, no local paths, private forward >5 MiB, idempotency, exact bytes and stale selection denial");
+    }
+}

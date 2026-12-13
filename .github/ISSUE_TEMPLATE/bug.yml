@@ -1,0 +1,49 @@
+name: "Bug report · Сообщить об ошибке"
+description: "Describe a reproducible problem. Опишите, как повторить проблему."
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Omit real chat content, personal details, invitation codes, tokens and file paths.
+        Отчёт будет общедоступным. Уберите переписку, личные данные, коды, токены и пути к файлам.
+  - type: dropdown
+    id: component
+    attributes:
+      label: "Where did this happen? · Где возникла ошибка?"
+      options:
+        - Windows
+        - ChatGPT Classic
+        - Codex
+        - Web / Браузер
+        - "Other / Другое"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "App version, OS and language · Версия, ОС и язык"
+      placeholder: "1.4.0, Windows 11 x64, English"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce · Шаги для повторения"
+      description: "Use example names and files. Используйте вымышленные имена и файлы."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected result · Что ожидалось"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual result · Что произошло"
+      description: "Include only sanitized error text. Приводите ошибки без личных данных."
+    validations:
+      required: true

@@ -1,0 +1,92 @@
+// Windows x64. Start from any directory after building shared-gpt and the bridge.
+// A short-lived loopback adapter avoids Wrangler's live reload and connects only to dispatchFetch.
+import { Miniflare } from "../shared-gpt/node_modules/miniflare/dist/src/index.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { randomUUID } from "node:crypto";
+
+const base = fileURLToPath(new URL("../", import.meta.url));
+const root = join(base, "shared-gpt", "dist", "server");
+const migrations = join(base, "shared-gpt", "drizzle");
+const config = JSON.parse(readFileSync(join(root, "wrangler.json"), "utf8"));
+const all = readdirSync(root, { recursive: true });
+const files = [config.main, ...all.filter(f => f.endsWith(".js") && f !== config.main)];
+const host = "127.0.0.1";
+const worker = new Miniflare({
+  cf: false, host, port: 0,
+  unsafeDevRegistryPath: join(base, "..", "work", "registry-" + randomUUID()),
+  compatibilityDate: config.compatibility_date,
+  compatibilityFlags: config.compatibility_flags,
+  d1Databases: ["DB"], r2Buckets: ["BUCKET"], modulesRoot: root,
+  modules: files.map(f => ({
+    type: "ESModule", path: join(root, f), contents: readFileSync(join(root, f), "utf8"),
+  })),
+});
+function run(cmd, args) {
+  return new Promise((ok, fail) => {
+    const child = spawn(cmd, args, { cwd: base, stdio: "inherit", windowsHide: true });
+    child.on("error", fail);
+    child.on("close", n => n === 0 ? ok() : fail(new Error(cmd + " exit " + n)));
+  });
+}
+
+let port;
+const server = createServer(async (req, res) => {
+  try {
+    const route = req.url.split("?")[0];
+    const allowed = route === "/api/files" ? ["POST", "GET"].includes(req.method)
+      : req.method === "POST" && ["/api/chat", "/api/classic", "/api/site-tools", "/mcp"].includes(route);
+    if (!allowed) {
+      res.writeHead(404).end();
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers = { ...req.headers };
+    for (const key of ["connection", "host", "content-length", "transfer-encoding"]) delete headers[key];
+    const response = await worker.dispatchFetch("http://" + host + ":" + port + req.url, {
+      method: req.method, body: req.method === "POST" ? Buffer.concat(chunks) : undefined, headers, redirect: "manual",
+    });
+    const outgoing = {};
+    for (const k of ["content-type", "content-length", "content-disposition", "cache-control", "x-content-type-options"]) {
+      const value = response.headers.get(k);
+      if (value !== null) outgoing[k] = value;
+    }
+    res.writeHead(response.status, outgoing);
+    if (response.body) await pipeline(Readable.fromWeb(response.body), res);
+    else res.end();
+  } catch (e) {
+    console.error("Local dispatch failed", e.message);
+    if (!res.headersSent) res.writeHead(502).end();
+    else res.destroy();
+  }
+});
+try {
+  await worker.ready;
+  const db = await worker.getD1Database("DB");
+  for (const file of readdirSync(migrations).filter(f => f.endsWith(".sql")).sort()) {
+    const sql = readFileSync(join(migrations, file), "utf8");
+    for (const part of sql.split("--> statement-breakpoint")) if (part.trim()) await db.prepare(part.trim()).run();
+    console.log("Applied", file);
+  }
+  await new Promise((ok, fail) => { server.on("error", fail); server.listen(0, host, ok); });
+  port = String(server.address().port);
+  const full = process.argv.includes("--full");
+  const filesOnly = process.argv.includes("--files-only");
+  await run(process.execPath, ["tests/files.mjs", port, ...(full ? ["--full"] : [])]);
+  if (!filesOnly) {
+    for (const suite of ["loopback", "classic", "site-tools"]) {
+      await run(process.execPath, ["tests/" + suite + ".mjs", port]);
+    }
+    await run("cmd.exe", ["/d", "/c", "bridge\\test.cmd", port]);
+    await run("pwsh.exe", ["-NoProfile", "-File", "desktop/test.ps1", port]);
+  }
+} finally {
+  server.close();
+  await worker.dispose();
+}
