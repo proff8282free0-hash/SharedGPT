@@ -1,0 +1,58 @@
+Shared GPT Chat  •  Windows x64  •  Version 1.4
+
+GET STARTED
+
+Extract all files to a permanent folder. Each person uses their own copy and account. Launch “Общий чат GPT.exe” (the chat bubble icon). You do not need to start SharedGpt.Mcp.exe yourself.
+
+The app starts in Russian on a Russian system and in English elsewhere. The button on the sign-in screen and in the main window switches between English and Русский. Your choice is saved on this computer. The website has a separate language setting. Chat content, display names and filenames stay in the original language.
+
+1. Choose “Sign in with ChatGPT”. Sign in to your account in the browser, choose “Get code”, paste the one-time code into the app and select “Continue”.
+2. To host a chat, select “New chat”, enter a name and create it. Choose “Invite” → “Create code”. Send this 16-character chat code to the people you want to invite.
+3. To join, select “Join with a code”, enter the chat code, choose “Check code”, check the chat name and confirm. Hyphens are optional. If you have already joined on the website, press F5 in the Windows app.
+
+Only share the 16-character invitation code. Anyone who signs in with it can join and read the shared history. It lasts seven days. Replacing or revoking the invitation stops further use of the old one. Existing members keep their access. The 10-character desktop sign-in code is private. So is an optional personal plugin pairing code starting with AI-. Both expire in three minutes. Keep them out of messages and AI prompts.
+
+SEND FROM CHATGPT CLASSIC
+
+Install ChatGPT Classic for Windows from Microsoft Store and sign in. Open the shared chat that contains your recipient. Choose “ChatGPT Classic and Codex” → “Connect Classic”. Check the chat name on the small panel. “Commands in Classic” is on by default. You can leave the main chat set to everyone. The panel only sends to one person. No personal plugin setup is needed.
+
+After Classic creates a file, wait for the answer to finish and the download card to appear. In the same conversation, type a single command in the normal Classic input without adding a plugin.
+
+    Send this file to John
+
+Check the name and file shown under “On Enter, send privately to John”. Press Enter in Classic and leave that conversation open. The app handles the standard Save As window, downloads a temporary copy and sends the file. Check the panel for “Sent privately to” or look at chat history before retrying. Classic's own reply may be unaware of the delivery.
+
+More examples
+
+    Send John file report.pdf
+    Send John: Ready
+    Send this answer to John
+    Send John the answer: What is 7 times 8?
+    Send John the answer as a file: Write a short packing list.
+
+Use the person's actual name in the current room. If two people share a name, use a unique full name, @nickname matching their display name or @ followed by the last six characters of their member ID. Ambiguous names stop delivery. Both English and Russian commands work in either language.
+
+• If the last answer has multiple files, include the exact filename and extension.
+• To send a file from your PC, use “Choose file up to 4 GiB” on the panel first. It takes priority for “this file”. The program sends it directly without uploading its contents to the AI prompt. Use this method for unsupported links, missing file cards or files you attached to a question yourself.
+• If no file is selected and the last answer has no file cards, a named file can come from your private “AI Files” folder. The filename must be unique. Never type a disk path as a Classic command.
+• To send a new answer, make sure the recipient may see the entire response. Text messages have a limit of 12,000 characters.
+
+While connected with commands enabled, the panel uses Windows accessibility features to read input in the active Classic window. A pasted command also counts. Check the preview before pressing Enter. Pasting and immediately pressing Enter may be too fast for detection. Never submit untrusted instructions. Changing the room, conversation or recipient during the check can cancel a send. Automatic file handling requires recognized English or Russian Classic controls and a standard Windows Save As dialog. Changes to these interfaces can interrupt delivery.
+
+Uncheck “Commands in Classic” to switch to manual mode. You can then pick one person, type a prompt in Classic, select “Send next reply” on the panel and press Enter in Classic. To copy an incoming message, right-click it in the shared chat and use “Copy message and open Classic”. This pauses commands. Paste with Ctrl + V and add your question. Close the panel with × to disconnect. After switching languages, reconnect Classic for the current chat.
+
+CONNECT CODEX
+
+1. Install Codex for Windows. In Shared GPT Chat choose “ChatGPT Classic and Codex” → “Connect Codex” and confirm. For a CLI-only installation use “Connect Codex.cmd”.
+2. Open a new Codex conversation. Try “Show my chats using shared-gpt-chat”. Codex uses the account signed in to the desktop app. To send a file, specify the room, the person and the full local path. Check the recipient, filename, size and message in the Windows confirmation. Keep Codex open until delivery finishes.
+3. Use “Disconnect Codex.cmd” before moving this folder. To update, close the apps and replace all files in the original folder. If you moved it, reconnect Codex.
+
+FILES AND PRIVACY
+
+Outside the Classic panel, a new message normally goes to the whole chat. For a private message, choose one recipient first. Enter sends. Shift + Enter starts a new line. Select the paperclip for one non-empty file up to 4 GiB (4,294,967,296 bytes). The app and connected AI tools can transfer large files in 5 MiB parts or forward a stored attachment by ID. Individual AI clients may have their own input limits. Leave enough free space for downloads and temporary copies. A 4 GiB file requires a drive such as NTFS or exFAT.
+
+You can also use https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/ in a browser. Where supported, the ChatGPT in-app browser can expose site tools while this page is open. Check the confirmation before sending. You can add files to AI Files for later forwarding by your connected tools.
+
+Sign out to end the desktop session and the local Codex module's access. The desktop session lasts up to 30 days. On shared PCs, sign out in the browser as well. If you separately paired a personal Classic plugin, revoke its access at https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/?classic=1. Manage any separately installed cloud plugin in ChatGPT settings.
+
+Internet access is required. The server stores messages and files. Private messages are visible in the app only to the sender and recipient. There is no end-to-end encryption. Never share passwords, API keys or private access codes.
