@@ -8,6 +8,11 @@ internal static class ServiceEnglish
         "Код неверен, уже использован или истёк. Получите новый код." =>
             "The code is invalid, has already been used, or has expired. Get a new code.",
         "Нет доступа к этому чату." => "You do not have access to this chat.",
+        "Управлять настройками может только создатель чата." => "Only the chat owner can manage its settings.",
+        "Владелец чата ограничил это действие." => "The chat owner has restricted this action.",
+        "Проверьте название, тему, эмодзи и права участников." => "Check the name, theme, emoji and member permissions.",
+        "Для задания ИИ выберите одного получателя." => "Choose one recipient for an AI task.",
+        "Настройки чата изменились. Обновите чат и повторите попытку." => "Chat settings have changed. Refresh the chat and try again.",
         "Войдите в аккаунт, чтобы продолжить." => "Sign in to continue.",
         "Необходим вход в программе." => "Sign in to the desktop app.",
         "Повторно войдите через браузер." => "Sign in again in your browser.",

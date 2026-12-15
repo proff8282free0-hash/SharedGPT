@@ -23,8 +23,8 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• Вставьте скриншот в поле сообщения через Ctrl+V или кнопку «Вставить». Проверьте снимок и адресата перед отправкой.\n• При смене папки SharedGPT можно подтвердить перенос подключения Codex, если модули совпадают.",
-        "• Paste a screenshot with Ctrl+V or the Paste button. Check the preview and the recipient before sending.\n• When moving SharedGPT, you can confirm a new path for an existing Codex connection if the modules match.");
+        "• Обучение, темы и сочетания клавиш в настройках. Вставляйте скриншоты прямо в сообщение.\n• Голосовые записи до двух минут и локальная расшифровка.\n• Владелец меняет название, фон, эмодзи и права участников.\n• Передавайте личные задания Codex и Classic с согласия получателя.",
+        "• Try the tutorial, themes and custom shortcuts. Paste a screenshot directly into a message.\n• Record up to two minutes of audio and transcribe it locally.\n• Owners can edit the name, background, emoji and member permissions.\n• Send private tasks for Codex and Classic with the recipient’s consent.");
 
     private void ApplyUpdateLabels()
     {

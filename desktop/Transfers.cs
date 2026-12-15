@@ -15,7 +15,7 @@ internal sealed record LocalFile
     internal string Name { get; }
     internal long Size { get; }
     private DateTime LastWriteUtc { get; }
-    private readonly byte[]? png;
+    private readonly byte[]? inMemory;
     internal BitmapSource? Preview { get; }
     internal int PixelWidth { get; }
     internal int PixelHeight { get; }
@@ -34,13 +34,25 @@ internal sealed record LocalFile
     internal LocalFile(byte[] encoded, BitmapSource preview, int width, int height)
     {
         ChatService.CheckSize(encoded.LongLength);
-        png = encoded;
+        inMemory = encoded;
         Size = encoded.LongLength;
         Preview = preview;
         PixelWidth = width;
         PixelHeight = height;
         var title = L.Pick("Снимок", "Screenshot");
         Name = $"{title}-{DateTime.Now:HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.png";
+    }
+
+    internal static LocalFile Voice(byte[] wav) => new(wav);
+
+    private LocalFile(byte[] wav)
+    {
+        if (!VoiceWave.Valid(wav))
+            throw new ChatError(L.Pick("Некорректная запись голоса.", "Invalid voice recording."));
+        ChatService.CheckSize(wav.LongLength);
+        inMemory = (byte[])wav.Clone();
+        Size = wav.LongLength;
+        Name = $"Voice-{DateTime.Now:HHmmss}-{Guid.NewGuid():N}.wav";
     }
 
     internal static string RemoteName(string name)
@@ -59,7 +71,7 @@ internal sealed record LocalFile
 
     internal Stream Open()
     {
-        if (png != null) return new MemoryStream(png, writable: false);
+        if (inMemory != null) return new MemoryStream(inMemory, writable: false);
         var input = new FileStream(FullPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         try

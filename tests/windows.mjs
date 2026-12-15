@@ -1,4 +1,5 @@
 // Windows x64. Start from any directory after building shared-gpt and the bridge.
+// --server-only runs all API suites without launching either native test.
 // A short-lived loopback adapter avoids Wrangler's live reload and connects only to dispatchFetch.
 import { Miniflare, convertV4MiniflareOptions } from "../shared-gpt/node_modules/miniflare/dist/src/index.js";
 import { readFileSync, readdirSync } from "node:fs";
@@ -19,7 +20,7 @@ const files = [config.main, ...all.filter(f => f.endsWith(".js") && f !== config
 const host = "127.0.0.1";
 const worker = new Miniflare(convertV4MiniflareOptions({
   cf: false, host, port: 0,
-  unsafeDevRegistryPath: join(base, "..", "work", "registry-" + randomUUID()),
+  unsafeDevRegistryPath: join(process.env.SHARED_GPT_TEST_WORK || join(base, "..", "work"), "registry-" + randomUUID()),
   compatibilityDate: config.compatibility_date,
   compatibilityFlags: config.compatibility_flags,
   d1Databases: ["DB"], r2Buckets: ["BUCKET"], modulesRoot: root,
@@ -80,11 +81,13 @@ try {
   const filesOnly = process.argv.includes("--files-only");
   await run(process.execPath, ["tests/files.mjs", port, ...(full ? ["--full"] : [])]);
   if (!filesOnly) {
-    for (const suite of ["loopback", "classic", "site-tools"]) {
+    for (const suite of ["loopback", "classic", "site-tools", "room-settings"]) {
       await run(process.execPath, ["tests/" + suite + ".mjs", port]);
     }
-    await run("cmd.exe", ["/d", "/c", "bridge\\test.cmd", port]);
-    await run("pwsh.exe", ["-NoProfile", "-File", "desktop/test.ps1", port]);
+    if (!process.argv.includes("--server-only")) {
+      await run("cmd.exe", ["/d", "/c", "bridge\\test.cmd", port]);
+      await run("pwsh.exe", ["-NoProfile", "-File", "desktop/test.ps1", port]);
+    }
   }
 } finally {
   server.close();

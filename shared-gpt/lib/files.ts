@@ -1,7 +1,9 @@
 import {
-  ApiError, bucket, database, decodeFile, encode, fileName, hash, id, message, requireMember, validateDelivery, visibleFile,
+  ApiError, bucket, database, decodeFile, encode, fileName, hash, id, message, validateDelivery, visibleFile,
   type MessageRow, type Person, type Source,
 } from "./chat";
+import { authorizeDelivery, changed, readRoom } from "./rooms";
+import { discardObject } from "./storage";
 
 export const partSize = 5 * 1024 * 1024;
 const maxSize = 4 * 1024 ** 3;
@@ -70,18 +72,8 @@ const markDiscard = "UPDATE uploads SET expires=0,request_id='discard:' || id,le
   "WHERE messages.upload_id=uploads.id OR messages.file_id=uploads.file_id OR messages.object_id=uploads.file_id) AND ";
 
 async function discard(row: Upload) {
-  const object = key(row.file_id);
   try {
-    try {
-      await resume(row).abort();
-    } catch (error) {
-      // NoSuchUpload can mean a previous attempt succeeded or the object was
-      // completed in R2 before a worker stopped. Unknown failures are retryable.
-      const e = error as { code?: number; status?: number };
-      if (e?.code !== 10024 && e?.status !== 404 && !(await bucket().head(object))) return;
-    }
-    // R2 delete is idempotent and removes an unpublished object after a lost complete().
-    await bucket().delete(object);
+    await discardObject(row.file_id, row.handle);
     await database().prepare("DELETE FROM uploads WHERE id=? AND expires=0 AND lease=?")
       .bind(row.id, row.lease).run();
   } catch {
@@ -100,11 +92,12 @@ async function reap(owner: string) {
 
 export async function start(me: Person, input: Record<string, unknown>, source: Source = "chat") {
   const roomId = id(input.roomId);
-  await requireMember(roomId, me.id);
+  const room = await readRoom(roomId, me.id);
   if (input.recipientId === undefined || (source === "ai" && typeof input.recipientId !== "string"))
     throw new ApiError(400, "Укажите адресата или весь чат.");
   const delivery = source === "ai" && input.recipientId === "@all" ? { ...input, recipientId: null } : input;
   const { requestId, recipient, text } = await validateDelivery(me, roomId, delivery);
+  authorizeDelivery(room, recipient, text, source, true);
   const name = fileName(input.name);
   const size = input.size;
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1)
@@ -148,9 +141,10 @@ export async function start(me: Person, input: Record<string, unknown>, source: 
       "INSERT INTO uploads (id,owner,room_id,recipient,text,request_id,signature,name,size,file_id,handle,expires,source) " +
       "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM uploads WHERE owner=? AND expires>0)<? " +
       "AND NOT EXISTS (SELECT 1 FROM messages WHERE sender_id=? AND request_id=?) " +
+      "AND EXISTS (SELECT 1 FROM rooms WHERE id=? AND settings_version=?) " +
       "ON CONFLICT(owner,request_id) DO NOTHING RETURNING id"
     ).bind(uploadId, me.id, roomId, recipient, text, requestId, signature, name, size, fileId,
-      remote.uploadId, Date.now() + lifetime, source, me.id, maxPending, me.id, requestId).first();
+      remote.uploadId, Date.now() + lifetime, source, me.id, maxPending, me.id, requestId, roomId, room.version).first();
   } catch (error) {
     // Resolve an ambiguous commit before aborting the corresponding R2 upload.
     const saved = await db.prepare("SELECT 1 FROM uploads WHERE id=?").bind(uploadId).first();
@@ -161,6 +155,7 @@ export async function start(me: Person, input: Record<string, unknown>, source: 
   await remote.abort();
   const concurrent = await replay();
   if (concurrent) return concurrent;
+  if ((await readRoom(roomId, me.id)).version !== room.version) throw changed();
   throw limit;
 }
 
@@ -202,6 +197,8 @@ export async function putPart(me: Person, uploadId: string, part: number, bytes:
   const db = database();
   let progressed = false;
   try {
+    const room = await readRoom(row.room_id, me.id);
+    authorizeDelivery(room, row.recipient, row.text, source, true);
     const expected = lengthFor(row.size, part);
     if (bytes.length !== expected)
       throw new ApiError(bytes.length > expected ? 413 : 400, "Размер части не совпадает с заявленным.");
@@ -216,9 +213,13 @@ export async function putPart(me: Person, uploadId: string, part: number, bytes:
 
     const { etag } = await resume(row).uploadPart(part, bytes);
     const saved = await db.prepare(
-      "INSERT INTO upload_parts (upload_id,part,digest,etag) SELECT id,?,?,? FROM uploads WHERE id=? AND lease=? RETURNING part"
-    ).bind(part, fingerprint, etag, row.id, row.lease).first();
-    if (!saved) throw new ApiError(409, busy);
+      "INSERT INTO upload_parts (upload_id,part,digest,etag) SELECT id,?,?,? FROM uploads WHERE id=? AND lease=? " +
+      "AND EXISTS (SELECT 1 FROM rooms WHERE id=uploads.room_id AND settings_version=?) RETURNING part"
+    ).bind(part, fingerprint, etag, row.id, row.lease, room.version).first();
+    if (!saved) {
+      if ((await readRoom(row.room_id, me.id)).version !== room.version) throw changed();
+      throw new ApiError(409, busy);
+    }
     progressed = true;
     return { ok: true };
   } finally {
@@ -233,6 +234,8 @@ export async function complete(me: Person, uploadId: string, source: Source = "c
   const db = database();
   let published = false;
   try {
+    const room = await readRoom(row.room_id, me.id);
+    authorizeDelivery(room, row.recipient, row.text, source, true);
     const parts = (await db.prepare("SELECT part AS partNumber,etag FROM upload_parts WHERE upload_id=? ORDER BY part")
       .bind(uploadId).all<R2UploadedPart>()).results;
     if (parts.length !== Math.ceil(row.size / partSize) || parts.some((p, i) => p.partNumber !== i + 1))
@@ -248,12 +251,17 @@ export async function complete(me: Person, uploadId: string, source: Source = "c
       db.prepare(
         "INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature,file_id,file_name,file_size,upload_id) " +
         "SELECT ?,room_id,owner,recipient,text,?,source,request_id,signature,file_id,name,size,id FROM uploads " +
-        "WHERE id=? AND owner=? AND lease=? RETURNING *"
-      ).bind(crypto.randomUUID(), Date.now(), row.id, me.id, row.lease),
-      db.prepare("DELETE FROM uploads WHERE id=? AND owner=? AND lease=?").bind(row.id, me.id, row.lease),
+        "WHERE id=? AND owner=? AND lease=? " +
+        "AND EXISTS (SELECT 1 FROM rooms WHERE id=uploads.room_id AND settings_version=?) RETURNING *"
+      ).bind(crypto.randomUUID(), Date.now(), row.id, me.id, row.lease, room.version),
+      db.prepare("DELETE FROM uploads WHERE id=? AND owner=? AND lease=? " +
+        "AND EXISTS (SELECT 1 FROM messages WHERE upload_id=uploads.id)").bind(row.id, me.id, row.lease),
     ]);
     const sent = result.results[0];
-    if (!sent) return (await completed(me, uploadId, source)) ?? unavailable(me, uploadId, source);
+    if (!sent) {
+      if ((await readRoom(row.room_id, me.id)).version !== room.version) throw changed();
+      return (await completed(me, uploadId, source)) ?? unavailable(me, uploadId, source);
+    }
     published = true;
     return { message: message(sent) };
   } finally {

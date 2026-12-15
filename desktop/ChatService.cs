@@ -17,15 +17,16 @@ internal record Home(Person Me, Room[] Rooms);
 internal record Attachment(string Id, string Name, long Size);
 internal record FileData(string Name, byte[] Data);
 internal record ChatMessage(string Id, string SenderId, string? RecipientId, string Text, long CreatedAt, Attachment? File, string Source);
-internal record History(Person[] Members, ChatMessage[] Messages, bool More);
+internal record History(Person[] Members, ChatMessage[] Messages, bool More, RoomSettings? Settings = null);
 internal record SendRequest(string RoomId, string? RecipientId, string Text, FileData? File, Guid RequestId)
 {
     public string Action => "send";
 }
-internal sealed class ChatError(string message, bool expired = false, bool transient = false) : Exception(message)
+internal sealed class ChatError(string message, bool expired = false, bool transient = false, bool roomUnavailable = false) : Exception(message)
 {
     public bool Expired => expired;
     public bool Transient => transient;
+    public bool RoomUnavailable => roomUnavailable;
 }
 
 /// <summary>Браузер остаётся единственным клиентом, видящим пароль или cookie ChatGPT.</summary>
@@ -76,7 +77,8 @@ internal sealed partial class ChatService(string token)
             throw new ChatError(detail == null
                 ? L.Pick("Сервис недоступен. Попробуйте позже.", "The service is unavailable. Try again later.")
                 : L.Service(detail),
-                transient: (int)response.StatusCode is 408 or >= 500 || (retryConflict && response.StatusCode == HttpStatusCode.Conflict));
+                transient: (int)response.StatusCode is 408 or >= 500 || (retryConflict && response.StatusCode == HttpStatusCode.Conflict),
+                roomUnavailable: response.StatusCode == HttpStatusCode.Forbidden && detail == "Нет доступа к этому чату.");
         }
     }
 

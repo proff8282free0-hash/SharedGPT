@@ -25,7 +25,7 @@ public partial class MainWindow
             row.Children.Add(new Border
             {
                 Style = Look("Initial"),
-                Background = active ? Brushes.White : Color("Tint"),
+                Background = active ? Color("Surface") : Color("Tint"),
                 Child = new TextBlock { Text = Initial(chat.Name), HorizontalAlignment = HorizontalAlignment.Center }
             });
             var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -114,12 +114,14 @@ public partial class MainWindow
             AttachClassicMenu(text);
             body.Children.Add(text);
         }
+        AddAgentTaskButton(body, message);
         if (message.File is Attachment file)
         {
+            AddVoicePlayback(body, file);
             var download = new Button
             {
                 Content = new TextBlock { Text = L.Pick($"Скачать  ·  {file.Name}  ·  {Bytes(file.Size)}", $"Download  ·  {file.Name}  ·  {Bytes(file.Size)}") },
-                Style = Look("Soft"), Background = mine ? Brushes.White : Color("Tint"),
+                Style = Look("Soft"), Background = mine ? Color("Surface") : Color("Tint"),
                 Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(10, 6, 10, 6)
             };
             download.Click += async (_, _) => await Run(() => SaveFile(file));
@@ -127,7 +129,7 @@ public partial class MainWindow
         }
         Feed.Children.Add(new Border
         {
-            Child = body, Background = mine ? Color("Tint") : Brushes.White,
+            Child = body, Background = mine ? Color("Tint") : Color("Surface"),
             BorderBrush = mine ? Color("Tint") : Color("Outline"), BorderThickness = new Thickness(1),
             CornerRadius = mine ? new CornerRadius(15, 15, 4, 15) : new CornerRadius(15, 15, 15, 4),
             HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
@@ -149,15 +151,15 @@ public partial class MainWindow
     }
     private void DraftKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
+        if (MatchesShortcut(ChatAction.Paste, e))
         {
             e.Handled = true;
             if (!e.IsRepeat) PasteAnswer(sender, e);
         }
-        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        else if (MatchesShortcut(ChatAction.Send, e))
         {
             e.Handled = true;
-            OnSend(sender, e);
+            if (!e.IsRepeat) OnSend(sender, e);
         }
     }
     private async void OnSend(object sender, RoutedEventArgs e) => await SendDraft();
@@ -172,6 +174,8 @@ public partial class MainWindow
             if (current.IsVault && selected != null) throw new ChatError(L.Pick("В личной папке нельзя выбрать получателя.", "You can’t select a recipient in AI Files."));
             if (text.Length == 0 && attachment == null) throw new ChatError(L.Pick("Напишите сообщение или прикрепите файл.", "Write a message or attach a file."));
             if (selected != null && !members.Any(m => m.Id == selected.Id)) throw new ChatError(L.Pick("Проверьте получателя и обновите чат.", "Check the recipient and refresh the chat."));
+            ValidateAgentDraft(text);
+            RequireRoomPermission(selected != null, attachment != null, text);
             var request = new Outgoing(current.Id, selected?.Id, text, attachment, retry?.RequestId ?? Guid.NewGuid());
             if (retry != null && request != retry) request = request with { RequestId = Guid.NewGuid() };
             retry = request;

@@ -188,3 +188,66 @@ dialog header .icon{margin-right:-5px}
 @media(max-height:520px){.empty .art,.welcome .art{display:none}.empty{padding:10px}.main{overflow:auto}.timeline{min-height:100px}aside{overflow:auto}}
 .stack .ticket{font:600 clamp(.91rem,3.8vw,1.26rem)/1.35 Consolas,monospace;text-align:center;letter-spacing:.025em;background:#f6f5ff;color:#4238a8;user-select:all;min-width:0;padding:14px 5px}
 .stack .ticket:focus{box-shadow:0 0 0 3px #eceafd}
+
+/* Restrict the owner's colors to the room and the matching swatches. */
+[data-room-theme="ocean"]{--room-bg:#f3faff;--brand:#067090;--shade:#045976;--lite:#d5eff9}
+[data-room-theme="forest"]{--room-bg:#f2faf6;--brand:#207556;--shade:#155a40;--lite:#d8f1e4}
+[data-room-theme="sunset"]{--room-bg:#fff8f4;--brand:#b3492c;--shade:#933d23;--lite:#ffe5d9}
+[data-room-theme="lavender"]{--room-bg:#fbf6ff;--brand:#8846ad;--shade:#733191;--lite:#f1e1fc}
+.main[data-room-theme]:not([data-room-theme="default"]) .timeline{background:var(--room-bg)}
+.main[data-room-theme]:not([data-room-theme="default"]) .bubble{background:#fff;box-shadow:0 1px 5px #26113c0d}
+.main[data-room-theme]:not([data-room-theme="default"]) .mine .bubble{background:var(--lite)}
+.main[data-room-theme] :is(.meta b,.meta span,.soft,.recipient label,.heading button){color:var(--shade)}
+.main[data-room-theme] .soft:not(:disabled):hover{color:white;background:var(--brand)}
+.recipient label select{max-width:100%;text-overflow:ellipsis}
+.recipient .task-choice{margin-left:auto;background:var(--lite);border-radius:11px}
+.task-hint,.room-denied{margin:0 0 8px;overflow-wrap:anywhere}
+.room-denied{color:#963d27}
+.room-editor .room-denied{margin:7px 0 0}
+dialog:has(.room-editor){width:min(510px,94vw)}
+.room-editor{font-size:.94rem}
+.room-editor b{font-weight:600}
+.room-editor label{display:block}
+.room-editor select{appearance:auto;max-width:100%;background:#fff;padding:9px 10px;border:1px solid #d5d4e4;border-radius:11px}
+.room-editor select:hover{border-color:var(--brand)}
+.room-editor .room-members{display:block;width:100%;margin-top:7px}
+.room-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--bg)}
+.room-tabs button{min-height:40px;color:var(--muted)}
+.room-tabs button[aria-pressed=true]{background:white;color:var(--shade);box-shadow:0 1px 5px #2420481c}
+.room-themes{display:grid;grid-template-columns:repeat(5,1fr);margin-top:7px;gap:4px}
+.room-themes button{display:flex;flex-direction:column;gap:5px;font-size:.81rem;padding:8px 0;background:var(--room-bg,var(--bg));border:1px solid transparent}
+.room-themes button:is([aria-pressed=true],:not(:disabled):hover){border-color:var(--brand);background:var(--lite)}
+.room-themes span{display:grid;place-items:center;width:26px;height:26px;background:var(--brand);color:white;border-radius:50%}
+.room-themes svg{width:17px;height:17px;stroke-width:3}
+.room-count,.room-rights label,.emoji-input{display:flex;gap:10px;justify-content:space-between;align-items:center}
+.room-count{margin-bottom:4px}
+.room-rights label{padding:9px 0;border-top:1px solid var(--line);font-size:.89rem}
+.room-rights label:last-child{border-bottom:1px solid var(--line)}
+.room-rights select{flex-shrink:0;max-width:55%}
+.room-editor .emoji-input{margin-top:10px}
+.emoji-input input{margin:0;padding:10px 12px}
+.emoji-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(42px,1fr));gap:5px}
+.emoji-grid button{font:1.55rem/1 "Segoe UI Emoji","Apple Color Emoji",sans-serif;height:43px;position:relative}
+.emoji-grid.removable{margin-top:8px;grid-template-columns:repeat(auto-fill,minmax(50px,1fr))}
+.emoji-grid.removable button{background:var(--bg)}
+.emoji-grid.removable svg{position:absolute;top:3px;right:3px;width:13px;height:13px;color:var(--muted)}
+.room-editor .danger-link{color:#ab302f}
+.room-editor .danger{background:#ab302f}
+.room-editor .danger:not(:disabled):hover{background:#932523}
+.room-editor .confirm-name{display:block;overflow-wrap:anywhere;white-space:pre-wrap;margin:8px 0}
+@media(max-width:965px){
+ .bar .invite span{display:none}
+ .bar .invite{min-height:40px;padding:0 12px}
+}
+@media(max-width:470px){
+ dialog:has(.room-editor){padding:17px}
+ .room-editor{gap:12px}
+ .room-themes{grid-template-columns:repeat(3,1fr)}
+ .room-tabs button,.emoji-input button{gap:5px;font-size:.86rem}
+ .emoji-input button{padding:0 10px}
+ .room-tabs svg{width:16px}
+ .room-rights select{padding-inline:6px}
+ .recipient .task-choice{margin-left:0}
+ .recipient{gap:4px 8px}
+ .editor{gap:3px}
+}

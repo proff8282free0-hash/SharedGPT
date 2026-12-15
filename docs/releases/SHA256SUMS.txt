@@ -1,3 +1,3 @@
-9adc4689a0d3db78928f1c25772fa6101b5ba228781a1f83c614ace4f78d582f  SharedGPT-Setup-1.5.1-x64.exe
-7580377cf295ff1f950d824eadb9dd5db0fb625dcaeb3743a4ce3ecec1f3b5f9  SharedGPT-update.json
-930c7f33ea764cbe04c08d154db6caae5d56211eb3178d2beb5f7f8632f0701b  SharedGPT-Windows-x64.zip
+e1fdcdcffa299852622e87b6415e8949cbde1eb66f47af67a462cc0a6a53f122  SharedGPT-Setup-1.6.0-x64.exe
+fa00399ac5313b6621d5cfe746a0a68610fd4da1d6a0d58683bf67eed1b2e92f  SharedGPT-update.json
+7f30cb29f386ad6a756d5de8a0dbfea0cb56b1bf7da9623cd38df620359483dc  SharedGPT-Windows-x64.zip

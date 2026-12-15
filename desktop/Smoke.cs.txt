@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.IO;
 using System.Windows.Threading;
+using System.Windows.Input;
 
 namespace SharedChat;
 
@@ -170,6 +171,14 @@ public partial class MainWindow
             Draft.Text != ScreenshotCaption || selected != receiver) throw new Exception("remove screenshot lost draft");
         await PasteDraft(() => image);
         var staged = attachment ?? throw new Exception("missing second screenshot");
+        Draft.Select(0, 5);
+        OnEmoji(this, new RoutedEventArgs());
+        var glyph = People.Children.OfType<System.Windows.Controls.WrapPanel>()
+            .SelectMany(p => p.Children.OfType<System.Windows.Controls.Button>()).First();
+        glyph.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (Draft.Text != (string)glyph.Content + ScreenshotCaption[5..] || selected != receiver || attachment != staged)
+            throw new Exception("emoji lost draft");
+        Draft.Text = ScreenshotCaption;
         bool readDuringWork = false;
         await Run(async () =>
         {
@@ -241,6 +250,7 @@ public partial class MainWindow
         }
 
         Snapshot("sign-in");
+        CheckTutorial(name => Snapshot(name));
         StartUpdateChecks();
         string version = UpdateSmoke.Current.ToString();
         if (SignInUpdates.Content?.ToString() != "Обновления · " + version ||
@@ -307,6 +317,7 @@ public partial class MainWindow
                     string.IsNullOrWhiteSpace(english.LoginHint.Text) || L.Service(serviceError) != "This file is unavailable.")
                     throw new Exception("English sign-in or error translation failed");
                 Snapshot("sign-in-en", english);
+                english.CheckTutorial(name => Snapshot(name, english));
                 english.StartUpdateChecks();
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
@@ -371,6 +382,21 @@ public partial class MainWindow
         Console.WriteLine("OK 4 GiB boundary arithmetic, long file names and simulated connection retry");
         CommandTests.CheckParsingAndTurns();
         CodexMigrationTests.Run();
+        RoomChecks.Run();
+        VoiceChecks.Run();
+        AgentTrustChecks.Run();
+        AgentExecutionChecks.Run();
+        var modified = new ClientSettings { Theme = AppTheme.Dark, TranscribeVoice = false };
+        modified.Shortcuts[ChatAction.Send] = new(Key.Enter, ModifierKeys.Control);
+        modified.Save();
+        var savedSettings = ClientSettings.Load();
+        if (!savedSettings.Valid() || savedSettings.Theme != AppTheme.Dark || savedSettings.TranscribeVoice ||
+            savedSettings.Shortcuts[ChatAction.Send] != modified.Shortcuts[ChatAction.Send])
+            throw new Exception("settings persistence");
+        savedSettings.Shortcuts[ChatAction.Send] = savedSettings.Shortcuts[ChatAction.Voice];
+        if (savedSettings.Valid()) throw new Exception("duplicate shortcut accepted");
+        new ClientSettings().Save();
+        Console.WriteLine("OK room controls, voice WAV, agent tasks, settings and shortcut collisions");
         await CheckClipboardDecoding();
         if (Environment.GetEnvironmentVariable("SHARED_GPT_LAYOUT_ONLY") == "1")
         {
@@ -434,6 +460,17 @@ public partial class MainWindow
         if (history.Messages.Length != 2 || history.Messages[1].RecipientId != bobId) throw new Exception("history failed");
         if (!(await bob.Download(history.Messages[1].File!.Id)).Data.SequenceEqual(data)) throw new Exception("wrong file bytes");
         Snapshot("conversation");
+        var surface = (SolidColorBrush)Color("Surface");
+        var originalSurface = surface.Color;
+        preferences.Theme = AppTheme.Dark;
+        ApplySettings();
+        Snapshot("conversation-dark");
+        if (surface.Color == originalSurface) throw new Exception("old theme brush did not update");
+        preferences.Theme = AppTheme.Lagoon;
+        ApplySettings();
+        Snapshot("conversation-lagoon");
+        preferences.Theme = AppTheme.Light;
+        ApplySettings();
         PeopleDialog(true);
         Snapshot("recipients");
         Dismiss();
@@ -568,6 +605,20 @@ public partial class MainWindow
             try { await observer.Download(png.Id); throw new Exception("private PNG visible to third member"); }
             catch (ChatError) { }
             Console.WriteLine("OK caption, PNG priority, remove, no replacement, busy, failed send, room isolation, retry, private PNG and exact bytes");
+            byte[] wave = VoiceWave.Create(32_000);
+            attachment = LocalFile.Voice(wave);
+            Draft.Text = "Текст голосового сообщения";
+            DisplayFile();
+            await SendDraft();
+            var voice = (await bob.Read(room.Id)).Messages.Last();
+            if (voice.RecipientId != bobId || voice.Text != "Текст голосового сообщения" ||
+                voice.File is not Attachment sound || !sound.Name.EndsWith(".wav") ||
+                !(await bob.Download(sound.Id)).Data.SequenceEqual(wave))
+                throw new Exception("voice delivery or transcript");
+            try { await observer.Download(sound.Id); throw new Exception("private voice accessible to third user"); }
+            catch (ChatError) { }
+            Snapshot("voice");
+            Console.WriteLine("OK private voice delivery, caption, bytes and access control");
             foreach (var bad in new[] { "", "  ", "@all", " @all ", "@ALL" })
             {
                 try { await account.SendFromClassic(room.Id, bad, "invalid target", null, Guid.NewGuid(), _ => { }, CancellationToken.None);

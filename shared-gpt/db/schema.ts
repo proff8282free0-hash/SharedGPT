@@ -9,7 +9,16 @@ export const rooms = sqliteTable("rooms", {
   inviteUntil: integer("invite_until"),
   // Ordinary rooms have NULL. A non-null owner may have exactly one private vault.
   vaultOwner: text("vault_owner").unique(),
+  settingsVersion: integer("settings_version").notNull().default(0),
+  settings: text("settings").notNull().default("{}"),
 });
+
+// Pending R2 cleanup survives removal of the room and contains no message data.
+export const discardedFiles = sqliteTable("discarded_files", {
+  objectId: text("object_id").primaryKey(),
+  handle: text("handle"),
+  retryAt: integer("retry_at").notNull(),
+}, table => [index("discarded_retry").on(table.retryAt)]);
 
 export const members = sqliteTable("members", {
   roomId: text("room_id").notNull().references(() => rooms.id),
@@ -90,6 +99,7 @@ export const uploads = sqliteTable("uploads", {
 }, table => [
   uniqueIndex("owner_request").on(table.owner, table.requestId),
   index("uploads_expiry").on(table.expires),
+  index("uploads_room").on(table.roomId),
 ]);
 
 export const uploadParts = sqliteTable("upload_parts", {

@@ -3,7 +3,7 @@
 #endif
 
 #ifndef ReleaseVersion
-  #error Supply /DReleaseVersion with the three-part release version, for example 1.5.1.
+  #error Supply /DReleaseVersion with the three-part release version, for example 1.6.0.
 #endif
 
 ; All eight SHA-256 values come from the independently verified release ZIP.

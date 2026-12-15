@@ -257,7 +257,7 @@ public partial class MainWindow
         var body = new StackPanel();
         panel.Content = new Border
         {
-            Background = Brushes.White, BorderBrush = Color("Accent"), BorderThickness = new Thickness(1.5),
+            Background = Color("Surface"), BorderBrush = Color("Accent"), BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 8, 14, 14), Child = body
         };
         var top = new DockPanel();

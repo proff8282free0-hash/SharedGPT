@@ -49,8 +49,17 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var area = SystemParameters.WorkArea;
+        if (area.Width > 0 && area.Height > 0)
+        {
+            MinWidth = Math.Min(MinWidth, area.Width);
+            MinHeight = Math.Min(MinHeight, area.Height);
+            Width = Math.Min(Width, area.Width);
+            Height = Math.Min(Height, area.Height);
+        }
         ApplyLanguage();
         ApplyLabels();
+        InitializeSettings();
         Closing += (_, args) =>
         {
             if (transfer == null) return;
@@ -72,6 +81,80 @@ public partial class MainWindow : Window
         {
             if (NearEnd) ToBottom.Visibility = Visibility.Collapsed;
         };
+    }
+
+    private void OnLayoutSize(object sender, SizeChangedEventArgs e)
+    {
+        // Sizes are device-independent. Only shrink the entire layout if even compact
+        // mode would not fit in the monitor's available work area.
+        var viewport = e.NewSize;
+        if (viewport.Width <= 0 || viewport.Height <= 0) return;
+        double scale = Math.Min(1, Math.Min(viewport.Width / 680, viewport.Height / 388));
+        LayoutRoot.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
+        double width = viewport.Width / scale, height = viewport.Height / scale;
+        bool narrow = width < 910, compact = height < 570, shortView = height < 495;
+        SideWidth.Width = new GridLength(narrow ? 232 : 274);
+        Sidebar.Margin = new Thickness(narrow ? 10 : 15, shortView ? 8 : 0, narrow ? 10 : 15, 0);
+        ShellBrand.FontSize = narrow ? 16 : 19;
+        HelpButton.FontSize = narrow ? 13 : 14;
+        BrandRow.Visibility = Vis(!shortView);
+        BrandRow.Margin = new Thickness(4, compact ? 8 : 18, 0, compact ? 8 : 18);
+        NewChatButton.MinHeight = JoinChatButton.MinHeight = shortView ? 34 : 38;
+        NewChatButton.Height = JoinChatButton.Height = shortView ? 34 : compact ? 38 : 42;
+        NewChatButton.Padding = JoinChatButton.Padding = new Thickness(12, shortView ? 4 : 7, 12, shortView ? 4 : 7);
+        JoinChatButton.Margin = shortView ? new Thickness(0, 4, 0, 4) : new Thickness(0, 8, 0, 8);
+        VaultButton.MinHeight = VaultButton.Height = shortView ? 34 : 38;
+        VaultButton.Margin = new Thickness(0, 0, 0, shortView ? 2 : 8);
+        AccountFoot.Padding = shortView ? new Thickness(3, 5, 0, 5) : new Thickness(3, 10, 0, 10);
+        Tools.Margin = shortView ? new Thickness(0, 3, 0, 5) : new Thickness(0, 6, 0, 10);
+        HelpButton.MinHeight = shortView ? 34 : 42;
+        ShellUpdates.MinHeight = shortView ? 33 : 40;
+        SettingsButton.MinHeight = TutorialButton.MinHeight = shortView ? 32 : 36;
+        LoginArt.Margin = narrow || compact ? new Thickness(20) : new Thickness(34, 32, 34, 36);
+        LoginArea.Margin = narrow || compact ? new Thickness(16, 10, 16, 10) : new Thickness(32, 15, 32, 15);
+        WelcomeTag.FontSize = narrow || compact ? 22 : 28;
+        WelcomeDetails.FontSize = narrow || compact ? 14 : 16;
+        ChatHeader.Padding = narrow || compact ? new Thickness(12, 8, 12, 8) : new Thickness(20, 14, 20, 14);
+        ManageRoomLabel.Visibility = Vis(width >= 960);
+        InviteLabel.Visibility = Vis(width >= 835);
+        AgentTasksLabel.Visibility = Vis(width >= 750);
+        Composer.Margin = narrow || compact ? new Thickness(10, 3, 10, 6) : new Thickness(18, 5, 18, 10);
+        ComposerHelp.Visibility = Vis(!shortView);
+        Draft.MaxHeight = shortView ? 54 : compact ? 76 : 116;
+        VaultExample.Visibility = Vis(!compact);
+        VaultGuide.Padding = compact ? new Thickness(12, 6, 12, 3) : new Thickness(14, 12, 14, 12);
+        VaultGuide.Margin = compact ? new Thickness(12, 6, 12, 0) : new Thickness(20, 14, 20, 0);
+        BlankIcon.Visibility = Vis(!compact);
+    }
+
+    private void OnShadeVisibility(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (Shade.IsVisible) DialogBodyScroll.ScrollToTop();
+    }
+
+    private void RefreshShortcutLabels()
+    {
+        static void Hint(Button button, string name, string shortcut)
+        {
+            button.ToolTip = $"{name} ({shortcut})";
+            AutomationProperties.SetName(button, name);
+            AutomationProperties.SetAcceleratorKey(button, shortcut);
+        }
+
+        Hint(SettingsButton, SettingsLabel.Text, ShortcutText(ChatAction.Settings));
+        Hint(SignInSettings, SettingsLabel.Text, ShortcutText(ChatAction.Settings));
+        Hint(TutorialButton, TutorialLabel.Text, ShortcutText(ChatAction.Tutorial));
+        Hint(SignInTutorial, SignInTutorialLabel.Text, ShortcutText(ChatAction.Tutorial));
+        Hint(VoiceButton, L.Pick("Записать голосовое сообщение · до 2 мин", "Record a voice message · up to 2 min"), ShortcutText(ChatAction.Voice));
+        Hint(PasteAnswerButton, L.Pick("Вставить скриншот или текст, например ответ из ChatGPT Classic",
+            "Paste a screenshot or text, such as a reply from ChatGPT Classic"), ShortcutText(ChatAction.Paste));
+        bool vault = current?.IsVault == true;
+        string submit = vault ? L.Pick("Сохранить в личной папке", "Save to AI Files") : L.Pick("Отправить", "Send");
+        string shortcut = ShortcutText(ChatAction.Send);
+        Hint(SendButton, submit, shortcut);
+        ComposerHelp.Text = shortcut + (vault ? L.Pick(" для сохранения", " to save") : L.Pick(" для отправки", " to send")) +
+            L.Pick("  ·  Shift + Enter для новой строки  ·  Файл до 4 ГиБ",
+                "  ·  Shift + Enter for a new line  ·  Files up to 4 GiB");
     }
 
     private void ApplyLabels()
@@ -111,6 +194,10 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(LogoutButton, L.Pick("Выйти", "Sign out"));
         AccountLabel.Text = L.Pick("Мой аккаунт", "My account");
         HelpButton.Content = L.Pick("ChatGPT Classic и Codex", "ChatGPT Classic and Codex");
+        HelpButton.ToolTip = L.Pick("Подключить или отключить помощника", "Connect or disconnect an assistant");
+        SettingsLabel.Text = L.Pick("Настройки", "Settings");
+        TutorialLabel.Text = L.Pick("Обучение", "Tutorial");
+        SignInTutorialLabel.Text = L.Pick("Пройти обучение", "Start tutorial");
         WelcomeHeader.Text = L.Pick("Начните общение", "Start a conversation");
         WelcomeIntro.Text = L.Pick(
             "Создайте чат и поделитесь его кодом. Если вас уже пригласили, введите код от владельца чата.",
@@ -119,6 +206,15 @@ public partial class MainWindow : Window
         WelcomeJoin.Content = JoinChatLabel.Text;
 
         InviteLabel.Text = L.Pick("Пригласить", "Invite");
+        ManageRoomLabel.Text = L.Pick("Управление", "Manage chat");
+        AgentTasksLabel.Text = L.Pick("Задания ИИ", "AI tasks");
+        Invite.ToolTip = InviteLabel.Text;
+        ManageRoomButton.ToolTip = L.Pick("Управление беседой и правами участников", "Manage this chat and member permissions");
+        AgentTasksButton.ToolTip = L.Pick("Задания ИИ в этой беседе", "AI tasks in this chat");
+        EmojiButton.ToolTip = L.Pick("Добавить эмодзи", "Add emoji");
+        AutomationProperties.SetName(ManageRoomButton, ManageRoomLabel.Text);
+        AutomationProperties.SetName(AgentTasksButton, AgentTasksLabel.Text);
+        AutomationProperties.SetName(EmojiButton, (string)EmojiButton.ToolTip);
         AutomationProperties.SetName(Invite, InviteLabel.Text);
         Members.Content = L.Pick("Участники", "Members");
         VaultSubtitle.Text = L.Pick("Личная папка для вас и подключённого ИИ", "Private to you and your connected AI");
@@ -135,10 +231,6 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(RemoveScreenshot, (string)RemoveScreenshot.ToolTip);
         AttachmentButton.ToolTip = L.Pick("Прикрепить файл до 4 ГиБ", "Attach a file up to 4 GiB");
         AutomationProperties.SetName(AttachmentButton, L.Pick("Прикрепить файл", "Attach file"));
-        PasteAnswerButton.ToolTip = L.Pick("Вставить скриншот или текст, например ответ из ChatGPT Classic (Ctrl + V)",
-            "Paste a screenshot or text, such as a reply from ChatGPT Classic (Ctrl + V)");
-        SendButton.ToolTip = L.Pick("Отправить (Enter)", "Send (Enter)");
-        AutomationProperties.SetName(SendButton, L.Pick("Отправить", "Send"));
         AutomationProperties.SetName(Draft, L.Pick("Сообщение", "Message"));
         DraftHint.Text = L.Pick("Напишите сообщение…", "Write a message…");
         ComposerHelp.ToolTip = L.Pick("Максимальный размер файла — 4 ГиБ (4 294 967 296 байт)", "Maximum file size is 4 GiB (4,294,967,296 bytes)");
@@ -170,6 +262,7 @@ public partial class MainWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         closed = true;
+        ResetAgentTasks();
         StopUpdateChecks();
         DisconnectClassic();
         activePoll?.Cancel();
@@ -180,7 +273,7 @@ public partial class MainWindow : Window
     private void SetEnabled()
     {
         bool modal = Shade.Visibility == Visibility.Visible;
-        Shell.IsEnabled = SignIn.IsEnabled = !working && !modal;
+        Shell.IsEnabled = SignIn.IsEnabled = !working && !modal && !TutorialOpen;
         Shade.IsEnabled = !working;
         Busy.Visibility = Vis(working);
     }
@@ -188,7 +281,7 @@ public partial class MainWindow : Window
     // One foreground operation at a time. Cancel any in-flight refresh before switching rooms or accounts.
     private async Task Run(Func<Task> action, bool focusDraft = false)
     {
-        if (working || closed) return;
+        if (working || closed || TutorialOpen) return;
         activePoll?.Cancel();
         HideNotice(null, EventArgs.Empty);
         working = true;
@@ -302,11 +395,14 @@ public partial class MainWindow : Window
 
     private void ResetAccount()
     {
+        ResetAgentTasks();
+        if (TutorialOpen) CloseTutorial();
         timer.Stop();
         activePoll?.Cancel();
         DisconnectClassic();
         account = null;
         current = null;
+        ApplyRoomSettings(null);
         me = null!;
         lost = false;
         selected = null;
@@ -352,7 +448,12 @@ public partial class MainWindow : Window
         {
             var home = await account!.Home();
             chats = home.Rooms;
-            if (current == null || !chats.Any(r => r.Id == current.Id)) await SelectChat(chats.FirstOrDefault(r => !r.IsVault));
+            if (current is { IsVault: false } && !chats.Any(r => r.Id == current.Id))
+            {
+                await HandleRoomRemoval();
+                return;
+            }
+            if (current == null) await SelectChat(chats.FirstOrDefault(r => !r.IsVault));
             else { RenderRooms(); await Refresh(); }
         });
 
@@ -375,6 +476,13 @@ public partial class MainWindow : Window
 
     private async Task SelectChat(Room? room)
     {
+        if (room != null && current?.Id == room.Id)
+        {
+            RenderRooms();
+            await Refresh();
+            return;
+        }
+        if (current?.Id != room?.Id) ResetAgentTasks();
         if (current != null) drafts[current.Id] = (Draft.Text, selected, attachment, retry);
         current = room;
         members = [];
@@ -389,6 +497,7 @@ public partial class MainWindow : Window
         RenderRooms();
         if (room == null)
         {
+            ApplyRoomSettings(null);
             retry = null;
             attachment = null;
             Draft.Clear();
@@ -400,16 +509,13 @@ public partial class MainWindow : Window
         ChatTitle.ToolTip = ChatTitle.Text;
         Members.Content = L.Pick("Участники", "Members");
         Invite.Visibility = Vis(!room.IsVault && room.OwnerId == me.Id);
+        ManageRoomButton.Visibility = AgentTasksButton.Visibility = Vis(!room.IsVault);
         Members.Visibility = Recipient.Visibility = Vis(!room.IsVault);
         VaultSubtitle.Visibility = VaultGuide.Visibility = Vis(room.IsVault);
-        string submit = room.IsVault ? L.Pick("Сохранить в личной папке", "Save to AI Files") : L.Pick("Отправить", "Send");
-        SendButton.ToolTip = submit + " (Enter)";
-        AutomationProperties.SetName(SendButton, submit);
+        ApplyRoomSettings(null);
+        RefreshShortcutLabels();
         SendGlyph.Text = room.IsVault ? "\uE74E" : "\uE724";
         BlankGlyph.Text = room.IsVault ? "\uE8B7" : "\uE8BD";
-        ComposerHelp.Text = (room.IsVault ? L.Pick("Enter для сохранения", "Enter to save") : L.Pick("Enter для отправки", "Enter to send")) +
-            L.Pick("  ·  Shift + Enter для новой строки  ·  Файл до 4 ГиБ",
-                "  ·  Shift + Enter for a new line  ·  Files up to 4 GiB");
         // Only inactive rooms own a saved copy. Removing an image also releases its bytes.
         drafts.Remove(room.Id, out var saved);
         Draft.Text = saved.Text ?? "";
@@ -424,7 +530,7 @@ public partial class MainWindow : Window
 
     private async Task Poll()
     {
-        if (working || current == null || activePoll != null || !IsActive || closed || Shade.IsVisible) return;
+        if (working || current == null || activePoll != null || !IsActive || closed || Shade.IsVisible || TutorialOpen) return;
         using var cts = new CancellationTokenSource();
         activePoll = cts;
         try
@@ -434,9 +540,16 @@ public partial class MainWindow : Window
             lost = false;
         }
         catch (Exception) when (cts.IsCancellationRequested) { }
+        catch (ChatError ex) when (ex.RoomUnavailable)
+        {
+            lost = false;
+            await HandleRoomRemoval();
+            ShowNotice(ex.Message);
+        }
         catch (ChatError ex) when (ex.Expired) { ResetAccount(); ShowNotice(ex.Message); }
         catch
         {
+            RevokeAgentTrust();
             if (!lost) ShowNotice(L.Pick("Связь прервана. Повторим подключение автоматически.",
                 "Connection lost. We’ll reconnect automatically."));
             lost = true;
@@ -452,10 +565,15 @@ public partial class MainWindow : Window
         bool atEnd = !hadMessages || NearEnd;
         bool peopleChanged = !members.SequenceEqual(page.Members);
         members = page.Members;
+        ApplyRoomSettings(page.Settings);
         Members.Content = L.Pick($"Участники · {members.Length}", $"Members · {members.Length}");
         if (selected != null) selected = members.FirstOrDefault(p => p.Id == selected.Id) ?? selected;
         DisplayRecipient();
         if (peopleChanged) RefreshClassic();
+
+        // Trust never covers the initial history or an unverified gap in the stream.
+        int tail = hadMessages ? Array.FindIndex(page.Messages, m => m.Id == messages[^1].Id) : -1;
+        if (hadMessages && tail < 0) RevokeAgentTrust();
 
         // Preserve previously loaded pages. If over a page arrived while offline, switch to the new tail.
         int overlap = hadMessages ? messages.FindIndex(m => m.Id == page.Messages.FirstOrDefault()?.Id) : -1;
@@ -472,6 +590,7 @@ public partial class MainWindow : Window
             messages.AddRange(page.Messages);
             RenderFeed(atEnd, showJump: hadMessages && !atEnd && !unchanged);
         }
+        CheckAgentTrust(tail < 0 ? [] : page.Messages[(tail + 1)..]);
     }
 
     private async void ReadOlder(object sender, RoutedEventArgs e) =>

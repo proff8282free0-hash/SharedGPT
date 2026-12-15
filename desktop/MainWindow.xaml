@@ -1,10 +1,40 @@
 <Window x:Class="SharedChat.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Icon="app.ico"
-        Width="1060" Height="718" MinWidth="830" MinHeight="602" WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI" FontSize="15" Foreground="{StaticResource Ink}" Background="White"
+        Width="1100" Height="752" MinWidth="720" MinHeight="450" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Language="ru-RU"
         Loaded="OnLoaded" Closed="OnClosed" PreviewKeyDown="OnWindowKey">
- <Grid Background="White">
+ <Window.Resources>
+  <DataTemplate x:Key="UpdateLabel">
+   <DockPanel>
+    <TextBlock Style="{StaticResource Glyph}" Text="&#xE74A;" Margin="0,0,9,0"/>
+    <TextBlock Text="{Binding}" TextAlignment="Center"/>
+   </DockPanel>
+  </DataTemplate>
+  <Style x:Key="UtilityButton" TargetType="Button" BasedOn="{StaticResource Bare}">
+   <Setter Property="Background" Value="{DynamicResource Canvas}"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Padding" Value="4,5"/>
+   <Setter Property="MinHeight" Value="36"/>
+  </Style>
+  <Style x:Key="RoomAction" TargetType="Button" BasedOn="{StaticResource Soft}">
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="6,0,0,0"/>
+   <Setter Property="Padding" Value="10,7"/>
+   <Setter Property="MinWidth" Value="40"/>
+  </Style>
+  <Style x:Key="ComposeAction" TargetType="Button" BasedOn="{StaticResource Bare}">
+   <Setter Property="Padding" Value="6,6"/>
+   <Setter Property="MinWidth" Value="34"/>
+   <Setter Property="MinHeight" Value="40"/>
+   <Setter Property="VerticalAlignment" Value="Bottom"/>
+   <Setter Property="Margin" Value="0,0,3,0"/>
+  </Style>
+  <Geometry x:Key="Sparkle">M 8,3 Q 9,10 16,11 Q 9,12 8,19 Q 7,12 0,11 Q 7,10 8,3 Z M 16,0 Q 16.8,3 20,4 Q 16.8,5 16,8 Q 15,5 12,4 Q 15,3 16,0 Z</Geometry>
+ </Window.Resources>
+ <Grid Background="{DynamicResource Surface}" SizeChanged="OnLayoutSize">
+ <Grid x:Name="LayoutRoot">
   <Grid x:Name="SignIn">
    <Grid.ColumnDefinitions><ColumnDefinition Width="43*"/><ColumnDefinition Width="57*"/></Grid.ColumnDefinitions>
    <Grid ClipToBounds="True">
@@ -17,11 +47,11 @@
     </Grid.Background>
     <Ellipse Width="600" Height="600" Fill="#0FFFFFFF" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-345,-330,0,0"/>
     <Ellipse Width="530" Height="530" Fill="#0AFFFFFF" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-353,-278"/>
-    <Grid Margin="34,32,34,36" TextElement.Foreground="White">
+    <Grid x:Name="LoginArt" Margin="34,32,34,36" TextElement.Foreground="White">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <StackPanel Orientation="Horizontal"><Image Width="38" Height="38" Source="app.ico" RenderOptions.BitmapScalingMode="HighQuality"/>
-      <TextBlock x:Name="LoginBrand" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0"/>
-     </StackPanel>
+     <DockPanel><Image Width="38" Height="38" Source="app.ico" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <TextBlock x:Name="LoginBrand" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0" Foreground="White"/>
+     </DockPanel>
      <Viewbox Grid.Row="1" MaxWidth="410" MaxHeight="385" Margin="0,20">
       <Canvas Width="346" Height="324">
        <Ellipse Canvas.Left="21" Canvas.Top="10" Width="304" Height="304" Stroke="#37FFFFFF" StrokeDashArray="5,6"/>
@@ -45,29 +75,41 @@
       </Canvas>
      </Viewbox>
      <StackPanel Grid.Row="2" MaxWidth="480" HorizontalAlignment="Left">
-      <TextBlock x:Name="WelcomeTag" FontWeight="SemiBold" FontSize="28" Margin="0,0,0,10"/>
+      <TextBlock x:Name="WelcomeTag" FontWeight="SemiBold" FontSize="28" Margin="0,0,0,10" Foreground="White"/>
       <TextBlock x:Name="WelcomeDetails" Foreground="#E8E6FF" FontSize="16" LineHeight="24"/>
+      <Button x:Name="SignInTutorial" Click="OnTutorial" HorizontalAlignment="Left" Margin="0,16,0,0" Background="#24FFFFFF" BorderBrush="#80FFFFFF" Foreground="White">
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BE;" Margin="0,0,9,0"/>
+        <TextBlock x:Name="SignInTutorialLabel"/>
+       </StackPanel>
+      </Button>
      </StackPanel>
     </Grid>
    </Grid>
-   <Grid Grid.Column="1" Margin="35,15" MaxWidth="385">
+   <Grid x:Name="LoginArea" Grid.Column="1" Margin="32,15" MaxWidth="398">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-    <Button x:Name="SignInUpdates" Style="{StaticResource Bare}" Click="OnUpdates" FontSize="13" HorizontalAlignment="Left"/>
-    <Button x:Name="SignInLanguage" Style="{StaticResource LanguageSwitch}" Click="OnLanguage"/>
-    <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,6,0,20">
+    <DockPanel Margin="0,0,0,6">
+     <Button x:Name="SignInLanguage" DockPanel.Dock="Right" Style="{StaticResource LanguageSwitch}" Click="OnLanguage" Margin="8,0,0,0"/>
+     <Button x:Name="SignInSettings" DockPanel.Dock="Right" Style="{StaticResource UtilityButton}" Width="36" Click="OnSettings" Margin="6,0,0,0">
+      <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/>
+     </Button>
+     <Button x:Name="SignInUpdates" ContentTemplate="{StaticResource UpdateLabel}" Foreground="{DynamicResource Accent}" Background="{DynamicResource Tint}" Click="OnUpdates" FontSize="14" Padding="12,7" MinHeight="36" HorizontalAlignment="Left"/>
+    </DockPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <StackPanel VerticalAlignment="Center" Margin="0,6,2,16">
      <TextBlock x:Name="LoginTitle" Style="{StaticResource Title}" FontSize="30" Margin="0,0,0,10"/>
-     <TextBlock x:Name="LoginIntro" LineHeight="23" Foreground="{StaticResource Muted}" Margin="0,0,0,22"/>
+     <TextBlock x:Name="LoginIntro" LineHeight="23" Foreground="{DynamicResource Muted}" Margin="0,0,0,22"/>
      <Button x:Name="LoginButton" Click="OpenLogin" Height="48" FontSize="15">
       <StackPanel Orientation="Horizontal"><TextBlock x:Name="LoginButtonLabel"/><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A7;" Margin="12,0,0,0"/></StackPanel>
      </Button>
-     <Border Background="{StaticResource Outline}" Height="1" Margin="0,28"/>
+     <Border Background="{DynamicResource Outline}" Height="1" Margin="0,28"/>
      <TextBlock x:Name="CodeLabel" FontWeight="SemiBold" Margin="0,0,0,9"/>
      <Border Style="{StaticResource Round}" Padding="12,5,6,5" Height="48">
       <DockPanel>
-       <Button x:Name="PasteCodeButton" DockPanel.Dock="Right" Style="{StaticResource Bare}" Foreground="{StaticResource Accent}" Click="PasteCode"/>
+       <Button x:Name="PasteCodeButton" DockPanel.Dock="Right" Style="{StaticResource Bare}" Foreground="{DynamicResource Accent}" Click="PasteCode"/>
        <Grid>
         <TextBox x:Name="Code" VerticalAlignment="Center" FontFamily="Consolas" FontSize="19" MaxLength="32" CharacterCasing="Upper" TextChanged="OnCodeChange" KeyDown="CodeKey" IsUndoEnabled="False"/>
-        <TextBlock x:Name="CodeHint" Foreground="#858AA1" IsHitTestVisible="False" Margin="2,0"/>
+        <TextBlock x:Name="CodeHint" Foreground="{DynamicResource Muted}" IsHitTestVisible="False" Margin="2,0"/>
        </Grid>
       </DockPanel>
      </Border>
@@ -75,27 +117,28 @@
      <Button x:Name="Connect" Height="46" FontSize="15" Click="OnConnect" IsEnabled="False"/>
      <Button x:Name="Restore" Style="{StaticResource Soft}" Margin="0,12,0,0" Click="OnLoaded" Visibility="Collapsed"/>
     </StackPanel>
+    </ScrollViewer>
    </Grid>
   </Grid>
   <Grid x:Name="Shell" Visibility="Collapsed">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="262"/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <Border BorderBrush="{StaticResource Outline}" BorderThickness="0,0,1,0">
-    <DockPanel Margin="16,0">
+   <Grid.ColumnDefinitions><ColumnDefinition x:Name="SideWidth" Width="274"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,1,0" Background="{DynamicResource Surface}">
+    <DockPanel x:Name="Sidebar" Margin="15,0">
      <StackPanel DockPanel.Dock="Top">
-      <StackPanel Orientation="Horizontal" Margin="4,22,0,24">
-       <Image Source="app.ico" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality"/>
-       <TextBlock x:Name="ShellBrand" FontWeight="SemiBold" FontSize="20" Margin="11,0,0,0"/>
-      </StackPanel>
+      <DockPanel x:Name="BrandRow" Margin="4,18,0,18">
+       <Image Source="app.ico" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality"/>
+       <TextBlock x:Name="ShellBrand" FontWeight="SemiBold" FontSize="19" Margin="10,0,0,0"/>
+      </DockPanel>
       <Button x:Name="NewChatButton" Click="CreateChat" Height="42">
        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" Margin="0,0,9,0"/><TextBlock x:Name="NewChatLabel"/></StackPanel>
       </Button>
       <Button x:Name="JoinChatButton" Click="JoinChat" Style="{StaticResource Soft}" Margin="0,8,0,8" Height="42">
        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8D7;" Margin="0,0,9,0"/><TextBlock x:Name="JoinChatLabel"/></StackPanel>
       </Button>
-      <Button x:Name="VaultButton" Click="OnVault" Style="{StaticResource Bare}" Height="40" Margin="0,0,0,14">
+      <Button x:Name="VaultButton" Click="OnVault" Style="{StaticResource Bare}" Height="38" Margin="0,0,0,8">
        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;" Margin="0,0,9,0"/><TextBlock x:Name="VaultLabel"/></StackPanel>
       </Button>
-      <DockPanel Margin="6,0,0,8">
+      <DockPanel Margin="4,0,0,6">
        <Button x:Name="ReloadButton" DockPanel.Dock="Right" Style="{StaticResource Bare}" Click="RefreshRooms">
         <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" FontSize="14"/>
        </Button>
@@ -103,7 +146,7 @@
        <TextBlock x:Name="RoomsLabel" Style="{StaticResource Small}" FontWeight="SemiBold"/>
       </DockPanel>
      </StackPanel>
-     <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Outline}" BorderThickness="0,1,0,0" Padding="4,16,0,16">
+     <Border x:Name="AccountFoot" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Outline}" BorderThickness="0,1,0,0" Padding="3,10,0,10">
       <DockPanel>
        <Border Style="{StaticResource Initial}" CornerRadius="19" Background="#D6F4EA" TextElement.Foreground="#196356"><TextBlock x:Name="MyInitial" HorizontalAlignment="Center"/></Border>
        <Button x:Name="LogoutButton" DockPanel.Dock="Right" Click="OnLogout" Style="{StaticResource Bare}">
@@ -115,25 +158,63 @@
        </StackPanel>
       </DockPanel>
      </Border>
-     <Button x:Name="ShellUpdates" DockPanel.Dock="Bottom" Style="{StaticResource Bare}" Click="OnUpdates" HorizontalAlignment="Left" Margin="0,0,0,10"/>
-     <Button x:Name="HelpButton" DockPanel.Dock="Bottom" Style="{StaticResource Bare}" Click="OnHelp" HorizontalAlignment="Left" Margin="0,6,0,2"/>
+     <StackPanel x:Name="Tools" DockPanel.Dock="Bottom" Margin="0,6,0,10">
+      <Button x:Name="HelpButton" Click="OnHelp" Style="{StaticResource Soft}" MinHeight="42" Padding="8,6" HorizontalContentAlignment="Stretch">
+       <Button.ContentTemplate>
+        <DataTemplate>
+         <DockPanel HorizontalAlignment="Center">
+          <Path Fill="{DynamicResource Accent}" Data="{StaticResource Sparkle}" Width="20" Height="20" Stretch="Uniform" Margin="0,0,8,0"/>
+          <TextBlock Text="{Binding}" TextAlignment="Center"/>
+         </DockPanel>
+        </DataTemplate>
+       </Button.ContentTemplate>
+      </Button>
+      <Button x:Name="ShellUpdates" Click="OnUpdates" ContentTemplate="{StaticResource UpdateLabel}" BorderBrush="{DynamicResource Outline}" Foreground="{DynamicResource Accent}" Margin="0,6,0,6" MinHeight="40" Padding="7,5"/>
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Button x:Name="SettingsButton" Style="{StaticResource UtilityButton}" Click="OnSettings" Margin="0,0,3,0">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" FontSize="15" Margin="0,0,6,0"/>
+         <TextBlock x:Name="SettingsLabel"/>
+        </StackPanel>
+       </Button>
+       <Button x:Name="TutorialButton" Grid.Column="1" Style="{StaticResource UtilityButton}" Click="OnTutorial" Margin="3,0,0,0">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BE;" FontSize="15" Margin="0,0,6,0"/>
+         <TextBlock x:Name="TutorialLabel"/>
+        </StackPanel>
+       </Button>
+      </Grid>
+     </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Rooms"/></ScrollViewer>
     </DockPanel>
    </Border>
-   <Grid Grid.Column="1" Background="{StaticResource Canvas}">
+   <Grid x:Name="ConversationSurface" Grid.Column="1" Background="{DynamicResource Canvas}">
     <StackPanel x:Name="Welcome" VerticalAlignment="Center" MaxWidth="394" Margin="24">
      <Image Width="76" Height="76" Source="app.ico" RenderOptions.BitmapScalingMode="HighQuality"/>
      <TextBlock x:Name="WelcomeHeader" Style="{StaticResource Title}" HorizontalAlignment="Center" Margin="0,22,0,9"/>
-     <TextBlock x:Name="WelcomeIntro" Foreground="{StaticResource Muted}" TextAlignment="Center" LineHeight="23" Margin="0,0,0,23"/>
+     <TextBlock x:Name="WelcomeIntro" Foreground="{DynamicResource Muted}" TextAlignment="Center" LineHeight="23" Margin="0,0,0,23"/>
      <WrapPanel HorizontalAlignment="Center" VerticalAlignment="Center"><Button x:Name="WelcomeCreate" Click="CreateChat" Margin="5"/><Button x:Name="WelcomeJoin" Style="{StaticResource Soft}" Click="JoinChat" Margin="5"/></WrapPanel>
     </StackPanel>
     <Grid x:Name="Conversation" Visibility="Collapsed">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Border Background="White" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Padding="22,16" MinHeight="78">
+     <Border x:Name="ChatHeader" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,0,1" Padding="20,14">
       <DockPanel>
        <Border Style="{StaticResource Initial}" Width="42" Height="42"><TextBlock x:Name="ChatInitial" HorizontalAlignment="Center"/></Border>
-       <Button x:Name="Invite" DockPanel.Dock="Right" Style="{StaticResource Soft}" Click="OnInvite" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8FA;" Margin="0,0,8,0"/><TextBlock x:Name="InviteLabel"/></StackPanel>
+       <Button x:Name="ManageRoomButton" DockPanel.Dock="Right" Style="{StaticResource RoomAction}" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Outline}" Click="OnManageRoom">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/>
+         <TextBlock x:Name="ManageRoomLabel" Margin="7,0,0,0"/>
+        </StackPanel>
+       </Button>
+       <Button x:Name="AgentTasksButton" DockPanel.Dock="Right" Style="{StaticResource RoomAction}" Click="OnAgentTasks">
+        <StackPanel Orientation="Horizontal">
+         <Path Fill="{DynamicResource Accent}" Data="{StaticResource Sparkle}" Width="18" Height="18" Stretch="Uniform"/>
+         <TextBlock x:Name="AgentTasksLabel" Margin="7,0,0,0"/>
+        </StackPanel>
+       </Button>
+       <Button x:Name="Invite" DockPanel.Dock="Right" Style="{StaticResource RoomAction}" Click="OnInvite">
+        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8FA;"/><TextBlock x:Name="InviteLabel" Margin="7,0,0,0"/></StackPanel>
        </Button>
        <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
         <TextBlock x:Name="ChatTitle" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
@@ -142,39 +223,44 @@
        </StackPanel>
       </DockPanel>
      </Border>
-     <Border x:Name="VaultGuide" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource Tint}" CornerRadius="12" Margin="20,14,20,0" Padding="14,12">
+     <StackPanel Grid.Row="1">
+      <Button x:Name="AgentTrustBadge" Click="RevokeAgentTrustClick" Visibility="Collapsed" Style="{StaticResource Soft}" Padding="10,6" Margin="14,8,14,0"/>
+      <Border x:Name="VaultGuide" Visibility="Collapsed" Background="{DynamicResource Tint}" CornerRadius="12" Margin="20,14,20,0" Padding="14,12">
         <DockPanel>
-         <TextBlock Style="{StaticResource Glyph}" Foreground="{StaticResource Accent}" Text="&#xE72E;" Margin="0,2,12,0" VerticalAlignment="Top"/>
+         <TextBlock Style="{StaticResource Glyph}" Foreground="{DynamicResource Accent}" Text="&#xE72E;" Margin="0,2,12,0" VerticalAlignment="Top"/>
          <StackPanel>
-          <TextBlock x:Name="VaultHowTo" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,5"/>
+          <TextBlock x:Name="VaultHowTo" ToolTip="{Binding Text,ElementName=VaultExample}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,5"/>
           <TextBlock x:Name="VaultExample" FontSize="14" LineHeight="21"/>
          </StackPanel>
         </DockPanel>
-     </Border>
+      </Border>
+     </StackPanel>
      <ScrollViewer x:Name="Scroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,12">
       <StackPanel>
        <Button x:Name="Earlier" Style="{StaticResource Bare}" HorizontalAlignment="Center" Click="ReadOlder" Margin="0,0,0,12" Visibility="Collapsed"/>
        <StackPanel x:Name="Feed"/>
       </StackPanel>
      </ScrollViewer>
-     <StackPanel x:Name="Blank" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20" Visibility="Collapsed">
-      <Border Style="{StaticResource Initial}" Width="52" Height="52" Margin="0,0,0,16" CornerRadius="18">
+     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding Visibility, ElementName=Blank}" Focusable="False">
+      <StackPanel x:Name="Blank" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14,6" Visibility="Collapsed">
+      <Border x:Name="BlankIcon" Style="{StaticResource Initial}" Width="52" Height="52" Margin="0,0,0,16" CornerRadius="18">
        <TextBlock x:Name="BlankGlyph" HorizontalAlignment="Center" Style="{StaticResource Glyph}" FontSize="23" Text="&#xE8BD;"/>
       </Border>
       <TextBlock x:Name="EmptyHeading" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
-      <TextBlock x:Name="BlankHint" Foreground="{StaticResource Muted}" Margin="0,8" TextAlignment="Center"/>
-     </StackPanel>
+      <TextBlock x:Name="BlankHint" Foreground="{DynamicResource Muted}" Margin="0,8" TextAlignment="Center"/>
+      </StackPanel>
+     </ScrollViewer>
      <Button x:Name="ToBottom" Grid.Row="2" Style="{StaticResource Soft}" Visibility="Collapsed" Click="JumpToEnd" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12"/>
-     <StackPanel Grid.Row="3" Margin="20,5,20,10">
+     <StackPanel x:Name="Composer" Grid.Row="3" Margin="18,5,18,10">
       <Border Style="{StaticResource Round}" CornerRadius="17" Padding="12,7,10,10">
        <StackPanel>
         <WrapPanel>
-         <Button x:Name="Recipient" Style="{StaticResource Soft}" Click="ChooseRecipient" MinHeight="30" FontSize="13" Padding="10,4" Margin="1,2,6,5"/>
-         <Button x:Name="RemoveFile" Style="{StaticResource Bare}" Click="Detach" Visibility="Collapsed" Margin="0,2,0,5" FontSize="13"/>
+         <Button x:Name="Recipient" MaxWidth="365" Style="{StaticResource Soft}" Click="ChooseRecipient" MinHeight="30" FontSize="13" Padding="10,4" Margin="1,2,6,5"/>
+         <Button x:Name="RemoveFile" MaxWidth="365" Style="{StaticResource Bare}" Click="Detach" Visibility="Collapsed" Margin="0,2,0,5" FontSize="13"/>
         </WrapPanel>
-        <Border x:Name="ScreenshotStrip" Visibility="Collapsed" CornerRadius="11" Background="{StaticResource Canvas}" Margin="1,3,2,6" Padding="7">
+        <Border x:Name="ScreenshotStrip" Visibility="Collapsed" CornerRadius="11" Background="{DynamicResource Canvas}" Margin="1,3,2,6" Padding="7">
          <DockPanel>
-          <Border Width="88" Height="56" Background="White" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,0,12,0">
+          <Border Width="88" Height="56" Background="White" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,0,12,0">
            <Image x:Name="ScreenshotPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
           </Border>
           <Button x:Name="RemoveScreenshot" DockPanel.Dock="Right" Style="{StaticResource Bare}" Click="Detach" Width="34" Height="34" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -187,62 +273,73 @@
          </DockPanel>
         </Border>
         <DockPanel LastChildFill="True">
-         <Button x:Name="AttachmentButton" Style="{StaticResource Bare}" Click="Attach" VerticalAlignment="Bottom" Margin="0,0,6,0" Height="39">
+         <Button x:Name="AttachmentButton" Style="{StaticResource ComposeAction}" Click="Attach">
           <TextBlock Style="{StaticResource Glyph}" Text="&#xE723;" FontSize="19"/>
          </Button>
-         <Button x:Name="PasteAnswerButton" Style="{StaticResource Bare}" Click="PasteAnswer" VerticalAlignment="Bottom" Height="39" FontSize="13" Padding="4,4" Margin="0,0,6,0"/>
+         <Button x:Name="PasteAnswerButton" Style="{StaticResource ComposeAction}" Click="PasteAnswer" FontSize="13" Padding="4,4" Margin="0,0,6,0"/>
          <Button x:Name="SendButton" DockPanel.Dock="Right" VerticalAlignment="Bottom" Width="44" Height="40" Click="OnSend" Padding="5">
           <TextBlock x:Name="SendGlyph" Style="{StaticResource Glyph}" FontSize="18" Text="&#xE724;"/>
          </Button>
+         <Button x:Name="VoiceButton" DockPanel.Dock="Right" Style="{StaticResource ComposeAction}" Click="OnVoice" Margin="0,0,6,0">
+          <TextBlock x:Name="VoiceGlyph" Style="{StaticResource Glyph}" Text="&#xE720;" FontSize="19"/>
+         </Button>
+         <Button x:Name="EmojiButton" DockPanel.Dock="Right" Style="{StaticResource ComposeAction}" Click="OnEmoji">
+          <TextBlock Style="{StaticResource Glyph}" Text="&#xE899;" FontSize="20"/>
+         </Button>
          <Grid Margin="0,4,8,4">
           <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="31" MaxHeight="116" MaxLength="12000" VerticalScrollBarVisibility="Auto" TextChanged="OnDraftChange" PreviewKeyDown="DraftKey"/>
-          <TextBlock x:Name="DraftHint" Margin="3,0" Foreground="#858AA1" IsHitTestVisible="False"/>
+          <TextBlock x:Name="DraftHint" Margin="3,0" Foreground="{DynamicResource Muted}" IsHitTestVisible="False" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
          </Grid>
         </DockPanel>
        </StackPanel>
       </Border>
-      <TextBlock x:Name="ComposerHelp" Style="{StaticResource Small}" Margin="2,6,0,0" FontSize="12"/>
+     <TextBlock x:Name="ComposerHelp" Style="{StaticResource Small}" Margin="2,6,0,0" FontSize="12"/>
      </StackPanel>
     </Grid>
    </Grid>
   </Grid>
-  <Grid x:Name="Shade" Background="#64212640" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-   <Border CornerRadius="20" Background="White" Width="450" VerticalAlignment="Center" Padding="26" Margin="16">
-    <StackPanel>
+  <Grid x:Name="Shade" IsVisibleChanged="OnShadeVisibility" Background="#64212640" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+   <Border CornerRadius="20" Background="{DynamicResource Surface}" MaxWidth="466" VerticalAlignment="Center" Padding="24" Margin="14">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,12">
       <Button x:Name="CloseShade" DockPanel.Dock="Right" Style="{StaticResource Bare}" Click="CloseDialog">
        <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE711;"/>
       </Button>
       <TextBlock x:Name="DialogTitle" Style="{StaticResource Title}" FontSize="21"/>
      </DockPanel>
+     <ScrollViewer x:Name="DialogBodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+     <StackPanel>
      <ScrollViewer x:Name="InfoScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="286" Margin="0,0,0,16" Focusable="False">
-      <TextBlock x:Name="DialogInfo" Foreground="{StaticResource Muted}" LineHeight="22"/>
+      <TextBlock x:Name="DialogInfo" Foreground="{DynamicResource Muted}" LineHeight="22"/>
      </ScrollViewer>
      <Border x:Name="Field" Style="{StaticResource Round}" Margin="0,0,0,16" Padding="11,10">
       <DockPanel>
-       <Button DockPanel.Dock="Right" x:Name="PasteInvitation" Style="{StaticResource Bare}" Foreground="{StaticResource Accent}" Visibility="Collapsed" Click="PasteTicket"/>
+       <Button DockPanel.Dock="Right" x:Name="PasteInvitation" Style="{StaticResource Bare}" Foreground="{DynamicResource Accent}" Visibility="Collapsed" Click="PasteTicket"/>
        <Grid>
         <TextBox x:Name="Entry" KeyDown="EntryKey" TextChanged="OnEntryChange" IsUndoEnabled="False"/>
-        <TextBlock x:Name="TicketHint" Text="ABCD-EFGH-JKLM-NPQR" FontFamily="Consolas" FontSize="20" Foreground="#858AA1" Margin="2,0" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <TextBlock x:Name="TicketHint" Text="ABCD-EFGH-JKLM-NPQR" FontFamily="Consolas" FontSize="20" Foreground="{DynamicResource Muted}" Margin="2,0" IsHitTestVisible="False" Visibility="Collapsed"/>
        </Grid>
       </DockPanel>
      </Border>
      <ScrollViewer x:Name="PeopleScroll" VerticalScrollBarVisibility="Auto" MaxHeight="285" Margin="0,0,0,10"><StackPanel x:Name="People"/></ScrollViewer>
-     <WrapPanel HorizontalAlignment="Right">
+     </StackPanel>
+     </ScrollViewer>
+     <WrapPanel Grid.Row="2" HorizontalAlignment="Right">
       <Button x:Name="Alternate" Style="{StaticResource Bare}" Margin="0,0,10,0" Click="OnAlternate"/>
       <Button x:Name="Confirm" Click="OnConfirm"/>
      </WrapPanel>
-    </StackPanel>
+    </Grid>
    </Border>
   </Grid>
   <Grid x:Name="TransferPane" Background="#64212640" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-   <Border CornerRadius="20" Background="White" Width="450" VerticalAlignment="Center" Padding="26" Margin="16">
+   <Border CornerRadius="20" Background="{DynamicResource Surface}" Width="450" VerticalAlignment="Center" Padding="26" Margin="16">
     <StackPanel>
      <TextBlock x:Name="TransferTitle" Style="{StaticResource Title}" FontSize="21"/>
-     <TextBlock x:Name="TransferName" Margin="0,10,0,18" Foreground="{StaticResource Muted}" MaxHeight="64" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"/>
-     <ProgressBar x:Name="TransferBar" Height="8" BorderThickness="0" Foreground="{StaticResource Accent}" Background="{StaticResource Tint}" Maximum="100"/>
+     <TextBlock x:Name="TransferName" Margin="0,10,0,18" Foreground="{DynamicResource Muted}" MaxHeight="64" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"/>
+     <ProgressBar x:Name="TransferBar" Height="8" BorderThickness="0" Foreground="{DynamicResource Accent}" Background="{DynamicResource Tint}" Maximum="100"/>
      <DockPanel Margin="0,8,0,16">
-      <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{StaticResource Accent}" x:Name="TransferPercent"/>
+      <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" x:Name="TransferPercent"/>
       <TextBlock Style="{StaticResource Small}" x:Name="TransferBytes"/>
      </DockPanel>
      <DockPanel>
@@ -254,12 +351,63 @@
   </Grid>
   <Border x:Name="Toast" VerticalAlignment="Top" HorizontalAlignment="Center" CornerRadius="11" Margin="12,10" Padding="12,6" Background="#292A47" MaxWidth="615" Visibility="Collapsed">
    <DockPanel>
-    <Button x:Name="HideToast" DockPanel.Dock="Right" Click="HideNotice" Style="{StaticResource Bare}" Margin="10,0,0,0" Foreground="White">
+    <Button x:Name="HideToast" DockPanel.Dock="Right" Click="HideNotice" Style="{StaticResource Bare}" Margin="10,0,0,0" Foreground="White" Background="Transparent">
      <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="12"/>
     </Button>
     <TextBlock x:Name="Notice" FontSize="14" Foreground="White" Margin="4,0" AutomationProperties.LiveSetting="Polite"/>
    </DockPanel>
   </Border>
-  <ProgressBar x:Name="Busy" Height="3" IsIndeterminate="True" VerticalAlignment="Top" Foreground="{StaticResource Accent}" BorderThickness="0" Background="{StaticResource Tint}" Visibility="Collapsed"/>
+  <ProgressBar x:Name="Busy" Height="3" IsIndeterminate="True" VerticalAlignment="Top" Foreground="{DynamicResource Accent}" BorderThickness="0" Background="{DynamicResource Tint}" Visibility="Collapsed"/>
+  <Grid x:Name="TutorialLayer" Background="#87212640" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" PreviewKeyDown="TutorialKey">
+   <Border Background="{DynamicResource Surface}" CornerRadius="20" MaxWidth="828" MaxHeight="560" Margin="14">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <DockPanel Margin="22,16,16,14">
+      <Button x:Name="TutorialClose" DockPanel.Dock="Right" Style="{StaticResource Bare}" Click="CloseTutorialClick" Width="36" Height="36">
+       <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/>
+      </Button>
+      <Border Style="{StaticResource Initial}">
+       <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BE;" FontSize="20" HorizontalAlignment="Center"/>
+      </Border>
+      <StackPanel>
+       <TextBlock x:Name="TutorialTitle" Style="{StaticResource Title}" FontSize="20"/>
+       <TextBlock x:Name="TutorialSafety" Style="{StaticResource Small}"/>
+      </StackPanel>
+     </DockPanel>
+     <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="185"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Border Background="{DynamicResource Canvas}" CornerRadius="12" Margin="14,0,0,0" Padding="6">
+       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel x:Name="TutorialIndex"/>
+       </ScrollViewer>
+      </Border>
+      <ScrollViewer Grid.Column="1" x:Name="TutorialScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="20,2,20,2">
+       <StackPanel>
+        <TextBlock x:Name="LessonProgress" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="13"/>
+        <TextBlock x:Name="LessonTitle" Style="{StaticResource Title}" Margin="0,6,0,9" FontSize="23" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock x:Name="LessonExplanation" Foreground="{DynamicResource Muted}" LineHeight="22"/>
+        <Border Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="13" Margin="0,14,0,0" Padding="14">
+         <StackPanel>
+          <TextBlock x:Name="LessonPrompt" FontWeight="SemiBold" LineHeight="21" Margin="0,0,0,10"/>
+          <StackPanel x:Name="LessonActions"/>
+          <TextBlock x:Name="LessonFeedback" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="14" LineHeight="20" Margin="0,6,0,0"/>
+         </StackPanel>
+        </Border>
+       </StackPanel>
+      </ScrollViewer>
+     </Grid>
+     <Grid Grid.Row="2" Margin="20,15,20,16">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="165"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+       <TextBlock x:Name="LessonCount" Style="{StaticResource Small}" Margin="0,0,0,5"/>
+       <ProgressBar x:Name="LessonBar" Height="5" Foreground="{DynamicResource Accent}" Background="{DynamicResource Tint}" BorderThickness="0"/>
+      </StackPanel>
+      <Button x:Name="TutorialBack" Grid.Column="2" Style="{StaticResource Bare}" Click="PreviousLesson" Margin="6,0,8,0"/>
+      <Button x:Name="TutorialNext" Grid.Column="3" Click="NextLesson" MinWidth="118"/>
+     </Grid>
+    </Grid>
+   </Border>
+  </Grid>
+ </Grid>
  </Grid>
 </Window>

@@ -127,8 +127,8 @@ public partial class MainWindow
 
     private void JoinChat(object sender, RoutedEventArgs e)
     {
-        Dialog(L.Pick("Войти по коду", "Join with a code"), L.Pick("Введите 16 символов из приглашения владельца чата. Дефисы можно пропустить. Подойдёт и прежняя ссылка.",
-            "Enter the 16-character code from the chat owner. Hyphens are optional. Older invitation links also work."), L.Pick("Проверить код", "Check code"), async () =>
+        Dialog(L.Pick("Войти по коду", "Join with a code"), L.Pick("Введите 16 символов из приглашения в чат. Дефисы можно пропустить. Подойдёт и прежняя ссылка.",
+            "Enter the 16-character invitation code. Hyphens are optional. Older invitation links also work."), L.Pick("Проверить код", "Check code"), async () =>
         {
             string ticket = ChatService.Ticket(Entry.Text);
             var room = await account!.Preview(ticket);
@@ -145,6 +145,8 @@ public partial class MainWindow
     private void OnInvite(object sender, RoutedEventArgs e)
     {
         if (current?.IsVault != false) return;
+        bool owner = current.OwnerId == me.Id;
+        if (!owner && roomSettings?.Permissions.Invite != true) return;
         string id = current.Id;
         Dialog(L.Pick("Пригласить участников", "Invite members"), L.Pick("Код чата действует 7 дней. Любой, кто его получит, сможет войти в чат. Новый код отменит предыдущее приглашение.",
             "Anyone with the code can join for 7 days. Creating a new code replaces the previous invitation."),
@@ -170,7 +172,7 @@ public partial class MainWindow
                 Entry.Text = invite.Code;
                 Entry.IsReadOnly = true;
                 Alternate.Content = L.Pick("Закрыть", "Close");
-            }, alternate: L.Pick("Отозвать приглашение", "Revoke invitation"), secondary: () =>
+            }, alternate: owner ? L.Pick("Отозвать приглашение", "Revoke invitation") : null, secondary: !owner ? null : () =>
             {
                 Dialog(L.Pick("Отозвать приглашение?", "Revoke invitation?"), L.Pick("По этому коду или прежней ссылке больше нельзя будет войти. Текущие участники сохранят доступ.",
                     "The code and any previous invitation link will stop working. Current members will keep their access."), L.Pick("Отозвать", "Revoke"), async () =>
@@ -220,7 +222,7 @@ public partial class MainWindow
         var label = selected == null ? L.Pick("Всем в чате", "Everyone in this chat") : L.Pick("Лично · ", "Private · ") + Display(selected);
         Recipient.Content = Short(label, 38) + "   ⌄";
         Recipient.ToolTip = label + L.Pick(" · Изменить получателя", " · Change recipient");
-        Recipient.Background = selected == null ? Color("Tint") : Color("Accent");
+        Recipient.Background = selected == null ? Color("Tint") : Color("Primary");
         Recipient.Foreground = selected == null ? Color("Accent") : System.Windows.Media.Brushes.White;
     }
 }

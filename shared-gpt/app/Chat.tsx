@@ -1,24 +1,26 @@
 "use client";
 import {useLanguage, LanguagePicker} from "./Language";
 import {translateError} from "./labels";
+import {EmojiTray, RoomEditor} from "./RoomEditor";
+import {checkTaskFile, messageLimit, sendRestriction, splitTask, taskHeader, taskModels, type RoomSettings} from "./roomControls";
 import {useEffect,useEffectEvent,useRef,useState, type ClipboardEvent, type ReactNode} from "react";
 import Image from "next/image";
 import {discard, MAX_FILE_BYTES, upload, type Checkpoint, type Progress} from "./transfer";
-import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Download, FileText, FolderLock, KeyRound, LockKeyhole, LogOut, Menu, MessageCircle, Monitor, Paperclip, Plus, Search, Send, Sparkles, UserRoundPlus, Users, X} from "lucide-react";
+import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Download, FileText, FolderLock, KeyRound, LockKeyhole, LogOut, Menu, MessageCircle, Monitor, Paperclip, Plus, Search, Send, Settings2, Smile, Sparkles, UserRoundPlus, Users, X} from "lucide-react";
 
 type User={id:string,name:string};
-type Room=User & {ownerId:string,isVault?:true};
+type Room=User & {ownerId:string,isVault?:true,settings?:RoomSettings};
 type Doc={id:string,name:string,size:number};
 type Msg={id:string,senderId:string,recipientId:string|null,text:string,createdAt:number,file:Doc|null,source:"chat"|"ai"};
-type History={members:User[],messages:Msg[],more:boolean};
-type Dialog="create"|"join"|"invite"|"people"|"device"|"ai"|"classic"|"confirm"|"assignment"|"";
+type History={members:User[],messages:Msg[],more:boolean,settings?:RoomSettings};
+type Dialog="create"|"join"|"invite"|"people"|"device"|"ai"|"classic"|"confirm"|"assignment"|"manage"|"emoji"|"";
 type Props={signed:boolean,signIn:string,signOut:string,desktop:boolean,classic:boolean,join:string};
 
 async function api<T>(action:string,value:Record<string,unknown>={}):Promise<T>{
   const r=await fetch("/api/chat",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...value}),signal:AbortSignal.timeout(30000)});
   if(r.status===401)throw new Error("Сеанс завершён. Обновите страницу для входа.")
   const data=await r.json().catch(()=>({error:"Нет ответа сервера. Попробуйте ещё раз."})) as T & {error?:string};
-  if(!r.ok||data.error)throw new Error(data.error||"Ошибка сервера");
+  if(!r.ok||data.error)throw Object.assign(new Error(data.error||"Ошибка сервера"),{status:r.status});
   return data;
 }
 const rasterImage=/^image\/(png|jpeg|webp|gif|bmp|avif)$/i;
@@ -101,13 +103,19 @@ function Assignment({doc,me,rooms,done}:{doc:Doc,me:User,rooms:Room[],done:()=>v
   const {t,size}=useLanguage();
   const [roomId,setRoomId]=useState(""),[recipientId,setRecipientId]=useState("");
   const [members,setMembers]=useState<User[]>(),[failed,setFailed]=useState(false);
+  const [restricted,setRestricted]=useState(false);
   const [manual,setManual]=useState(false),[saving,setSaving]=useState(false);
   useEffect(()=>{
     if(!roomId)return;
     let active=true;
-    void api<{members:User[]}>("members",{roomId}).then(result=>{
+    void Promise.all([
+      api<{members:User[]}>("members",{roomId}),
+      api<{settings:RoomSettings}>("roomSettings",{roomId})
+    ]).then(([result,{settings}])=>{
       if(!active)return;
       if(!result.members.some(person=>person.id===me.id))throw Error();
+      const {files,direct,ai}=settings.permissions;
+      if(!files||!direct||!ai){setRestricted(true);return}
       setMembers(result.members.filter(person=>person.id!==me.id));
     }).catch(()=>{if(active)setFailed(true)});
     return ()=>{active=false};
@@ -131,12 +139,13 @@ function Assignment({doc,me,rooms,done}:{doc:Doc,me:User,rooms:Room[],done:()=>v
     {!rooms.length?<p>{t("Создайте общий чат или войдите по коду. Затем выберите получателя.")}</p>:
     <>
       <label>{t("Чат")}<select value={roomId} disabled={saving} onChange={e=>{
-        setMembers(undefined);setRecipientId("");setFailed(false);setManual(false);setRoomId(e.target.value);
+        setMembers(undefined);setRecipientId("");setFailed(false);setRestricted(false);setManual(false);setRoomId(e.target.value);
       }}>
         <option value="">{t("Выберите чат")}</option>
         {rooms.map(r=><option key={r.id} value={r.id}>{r.name} · {r.id.slice(-5)}</option>)}
       </select></label>
       {roomId&&(failed?<p role="alert">{t("Не удалось проверить участников. Выберите чат заново.")}</p>:
+        restricted?<p role="status">{t("Владелец чата ограничил это действие.")}</p>:
         !members?<small role="status">{t("Загружаем участников…")}</small>:
         !members.length?<p>{t("В этом чате пока нет других участников.")}</p>:
         <label>{t("Лично кому")}<select value={recipientId} disabled={saving} onChange={e=>{setManual(false);setRecipientId(e.target.value)}}>
@@ -247,6 +256,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     checkpoints.current.delete(request.current);request.current="";
   }
   function attach(chosen:File){
+    if(room?.settings?.permissions.files===false){setError("Владелец отключил для вас отправку файлов.");return}
     if(file){setError("Сначала уберите прикреплённый файл.");return}
     if(chosen.size>MAX_FILE_BYTES||!chosen.size){setError("Выберите непустой файл до 4 ГиБ.");return}
     editDraft();setFile(chosen);setError("");
@@ -270,6 +280,23 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
   const report=(e:unknown)=>setError(err(e));
   function open(d:Dialog){setError("");setValue("");setInvitation(undefined);setCopied(false);setDialog(d);setNav(false)}
   function close(){if(busy)return;open("");if(location.search)window.history.replaceState(null,"","/")}
+  function applySettings(id:string,settings:RoomSettings){
+    // A previous history request can finish after the owner's update.
+    const update=(r:Room)=>r.id!==id||r.isVault||(r.settings&&r.settings.version>=settings.version)?r:{...r,settings,name:settings.name};
+    setRoom(old=>old&&update(old));
+    setRooms(old=>old.map(update));
+  }
+  function forgetRoom(id:string,deleted=false){
+    setRooms(old=>old.filter(entry=>entry.id!==id));
+    drafts.current.delete(id);
+    if(active.current!==id)return;
+    active.current="";controller.current?.abort();editDraft();
+    setRoom(undefined);setReady(false);setMsgs([]);setMembers([]);setMore(false);
+    setFile(undefined);setText("");setTo("");setSyncError("");setInvitation(undefined);
+    setDialog(old=>["manage","people","emoji","invite"].includes(old)?"":old);
+    setError(deleted?"":"Чат удалён или недоступен.");
+  }
+  const onRoomLost=useEffectEvent(forgetRoom);
   function select(r:Room){
     setNav(false);if(r.id===room?.id)return;
     if(room)drafts.current.set(room.id,{text,to,file,requestId:request.current});
@@ -300,7 +327,8 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     async function update(){
       if(running||cancelled||document.hidden)return;
       running=true;try{
-        const h=await api<History>("history",{roomId:rid});if(cancelled)return;
+        const h=await api<History>("history",{roomId:rid});if(cancelled||active.current!==rid)return;
+        if(h.settings&&rid)applySettings(rid,h.settings);
         const el=timeline.current,scroll=first||!el||el.scrollHeight-el.scrollTop-el.clientHeight<110;
         const initial=first;setMembers(h.members);setMsgs(old=>{
           if(initial||!old.length)return h.messages;
@@ -312,7 +340,13 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
         });
         if(initial||(h.messages.length&&!feed.current.some(x=>x.id===h.messages[0].id)))setMore(h.more);setReady(true);setSyncError("");first=false;
         if(scroll)requestAnimationFrame(()=>{if(el)el.scrollTop=el.scrollHeight});
-      }catch(e){if(!cancelled)setSyncError(err(e))}finally{running=false}
+      }catch(e){
+        if(cancelled)return;
+        if(rid&&e instanceof Error&&"status" in e&&e.status===403&&e.message==="Нет доступа к этому чату."){
+          onRoomLost(rid);return;
+        }
+        setSyncError(err(e));
+      }finally{running=false}
     }
     const sent=(event:Event)=>{
       if(event instanceof CustomEvent&&event.detail?.roomId===rid)void update();
@@ -351,8 +385,19 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
   function send(){if(!room||(!text.trim()&&!file)||!ready)return;void run(async()=>{
     if(room.isVault&&(to||room.ownerId!==me?.id))throw Error("Проверьте вход и обновите страницу.");
     if(to&&!members.some(u=>u.id===to))throw Error("Выберите получателя заново");
+    let outgoing=text;
+    if(room.settings){
+      const restriction=sendRestriction(room.settings,to,text,file);
+      if(restriction)throw Error(restriction);
+      const task=splitTask(text);
+      if(task.model){
+        if(file)await checkTaskFile(file);
+        if(active.current!==rid)return;
+        outgoing=taskHeader(task.model)+task.body;
+      }
+    }
     const requestId=request.current||crypto.randomUUID();request.current=requestId;
-    const draft={roomId:room.id,recipientId:to||null,text,requestId};
+    const draft={roomId:room.id,recipientId:to||null,text:outgoing,requestId};
     let message: Msg;
     if(file){
       const current=new AbortController();controller.current=current;
@@ -374,6 +419,28 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     requestAnimationFrame(()=>{if(timeline.current)timeline.current.scrollTop=timeline.current.scrollHeight;box.current?.focus()})
   })}
   const warning=error?<div className="warning" role="alert"><CircleAlert/>{translateError(locale,error)}<button aria-label={t("Скрыть ошибку")} className="icon" onClick={()=>setError("")}><X/></button></div>:null;
+  const settings=room?.settings,rights=settings?.permissions;
+  const privateAllowed=rights?.direct!==false;
+  const filesAllowed=rights?.files!==false;
+  const blocked=settings?sendRestriction(settings,to,text,file):"";
+  const {model,body}=settings?splitTask(text):{model:"",body:text};
+  const prefix=taskHeader(model);
+  function changeModel(next:string){
+    const nextText=taskHeader(next)+body;
+    if(nextText.length>messageLimit){setError("Сократите сообщение до 12 000 символов.");return}
+    editDraft();setText(nextText);setError("");box.current?.focus();
+  }
+  function addEmoji(emoji:string){
+    const input=box.current;if(!input)return;
+    const start=input.selectionStart,end=input.selectionEnd;
+    const next=prefix+body.slice(0,start)+emoji+body.slice(end);
+    if(next.length>messageLimit){setError("Сократите сообщение до 12 000 символов.");return}
+    editDraft();setText(next);close();
+    requestAnimationFrame(()=>{
+      if(input!==box.current||active.current!==rid)return;
+      input.focus();input.setSelectionRange(start+emoji.length,start+emoji.length);
+    });
+  }
   if(!signed)return <main className="login">
     <div className="login-top"><Brand/><LanguagePicker/></div><div className="welcome"><Illustration/><section>
     <h1>{classic?t("Подключение Classic"):desktop?t("Вход на компьютере"):join?t("Приглашение в чат"):t("Общий чат GPT")}</h1>
@@ -401,11 +468,13 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     <LanguagePicker/>
     <div className="account"><Icon name={me.name} person/><b className="truncate">{me.name}</b><a href={signOut} aria-label={t("Выйти из аккаунта")} title={t("Выйти")} target="_top" className="icon"><LogOut/></a></div>
    </aside>
-   <section className="main">
+   <section className="main" data-room-theme={settings?.theme}>
      <header className="bar"><button className="mobile icon" disabled={transferring} aria-label={t("Меню")} onClick={()=>setNav(true)}><Menu/></button>
       {room?.isVault?<><span className="avatar color0"><FolderLock/></span><div className="heading"><b>{t("Файлы для ИИ")}</b><small>{t("Личная папка")}</small></div></>:
       room?<><Icon name={room.name}/><div className="heading"><b className="truncate">{room.name}</b><button disabled={transferring} onClick={()=>open("people")}><Users/>{t("Участники · ")}{members.length}</button></div>
-      {room.ownerId===me.id&&<button className="soft invite" disabled={transferring} aria-label={t("Пригласить")} onClick={()=>open("invite")}><UserRoundPlus/><span>{t("Пригласить")}</span></button>}</>:<b>{t("Мои чаты")}</b>}
+      {room.ownerId===me.id&&settings?.defaults&&<button className="soft invite manage" disabled={busy||!ready}
+        aria-label={t("Настройки чата")} title={t("Настройки чата")} onClick={()=>open("manage")}><Settings2/><span>{t("Настройки чата")}</span></button>}
+      {(room.ownerId===me.id||rights?.invite)&&<button className="soft invite" disabled={transferring} aria-label={t("Пригласить")} onClick={()=>open("invite")}><UserRoundPlus/><span>{t("Пригласить")}</span></button>}</>:<b>{t("Мои чаты")}</b>}
      </header>
      {!dialog&&warning}
      {syncError&&<div className="warning">{translateError(locale,syncError)}{t(" Повторяем подключение…")}</div>}
@@ -415,6 +484,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        {more&&<button className="soft earlier" disabled={busy} onClick={()=>run(async()=>{
           const el=timeline.current!,h=el.scrollHeight;
           const page=await api<History>("history",{roomId:rid,before:msgs[0].id});
+          if(active.current!==rid)return;
           setMsgs(old=>[...page.messages,...old]);setMore(page.more);requestAnimationFrame(()=>{el.scrollTop+=el.scrollHeight-h})
        })}>{t("Показать предыдущие")}</button>}
        {!msgs.length&&(room.isVault?<div className="empty"><span className="bigIcon"><FolderLock/></span>
@@ -425,6 +495,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        {ready&&<p>{members.length<2?t("Пригласите друзей по коду или напишите первое сообщение."):t("Отправьте первое сообщение или прикрепите файл.")}</p>}</div>)}
        {msgs.map((m,i)=>{
         const mine=m.senderId===me.id;
+        const task=m.recipientId?splitTask(m.text):null;
         return <div key={m.id}>{(!i||day(m.createdAt)!==day(msgs[i-1].createdAt))&&<div className="date">{day(m.createdAt)}</div>}
         <article className={mine?"mine":""}>
          {!mine&&<Icon name={name(m.senderId)} person/>}
@@ -432,9 +503,10 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
           <div className="meta"><b>{mine?t("Вы"):name(m.senderId)}</b>
            {m.recipientId&&<span><LockKeyhole/>{mine?t("Для ")+name(m.recipientId):t("Лично вам")}</span>}
            {m.source==="ai"&&<span><Sparkles/>{t("ИИ")}</span>}
+           {task?.model&&<span><Sparkles/>{t("Задание для ")}{task.model}</span>}
            <time>{new Date(m.createdAt).toLocaleTimeString(format,{hour:"2-digit",minute:"2-digit"})}</time>
           </div>
-          {m.text&&<div className="body">{m.text}</div>}
+          {m.text&&<div className="body">{task?.body||m.text}</div>}
           {m.file&&<a className="doc" href={"/api/files?fileId="+encodeURIComponent(m.file.id)} download={m.file.name} aria-label={t("Скачать ")+m.file.name+", "+size(m.file.size)}><FileText/><span>{m.file.name}<small>{size(m.file.size)}</small></span><Download/></a>}
           {room.isVault&&m.file&&<div className="vault-send">
             <button disabled={busy} onClick={()=>{setAssignment(m.file!);setAssigned("");open("assignment")}}><Sparkles/>{t("Поручение для ИИ")}</button>
@@ -445,23 +517,51 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        </div>
        <div className="compose">
         {room.isVault?<small className="vault-privacy"><LockKeyhole/>{t("Доступ есть только у вас и подключённого ИИ.")}</small>:
-        <div className="recipient"><label><AtSign/><select disabled={busy} aria-label={t("Получатель")} value={to} onChange={e=>{editDraft();setTo(e.target.value)}}><option value="">{t("Всем в чате")}</option>{members.filter(u=>u.id!==me.id).map(u=><option key={u.id} value={u.id}>{u.name} · {u.id.slice(-5)}</option>)}</select><ChevronDown/></label>{to&&<small><LockKeyhole/>{t("Личное сообщение")}</small>}</div>}
+        <div className="recipient">
+          <label><AtSign/><select disabled={busy||!ready} aria-label={t("Получатель")} value={to} onChange={e=>{editDraft();setTo(e.target.value);setError("")}}>
+            <option value="" disabled={rights?.post===false}>{t("Всем в чате")}</option>
+            {to&&!members.some(u=>u.id===to)&&<option value={to} disabled>{t("Выберите получателя заново")}</option>}
+            {members.filter(u=>u.id!==me.id).map(u=><option key={u.id} value={u.id} disabled={!privateAllowed}>{u.name} · {u.id.slice(-5)}</option>)}
+          </select><ChevronDown/></label>
+          {to&&<small><LockKeyhole/>{t("Личное сообщение")}</small>}
+          {(model||(to&&privateAllowed&&rights?.ai))&&<label className="task-choice">
+            <Sparkles/><select disabled={busy||!ready} value={model} aria-label={t("Задание ИИ")} onChange={e=>changeModel(e.target.value)}>
+              <option value="">{t("Без задания ИИ")}</option>
+              {taskModels.map(target=><option key={target} value={target} disabled={!to||!privateAllowed||!rights?.ai}>{t("Задание для ")}{target}</option>)}
+            </select><ChevronDown/>
+          </label>}
+        </div>}
+        {model&&<small className="task-hint">{t("Передача задания ИИ зависит от разрешений получателя.")}</small>}
+        {blocked&&<small className="room-denied" role="status"><LockKeyhole/>{t(blocked)}</small>}
         {file&&<div className="attachment" key={room.id} aria-live="polite"><AttachmentIcon file={file}/><span className="truncate" title={file.name}>{file.name}</span><span>{size(file.size)}</span>{!progress&&<button className="icon" disabled={busy} aria-label={t("Убрать файл")} onClick={removeFile}><X/></button>}</div>}
         {progress&&file&&<FileProgress state={progress} total={file.size} cancel={cancelUpload}/>}
         <div className="editor">
-         <input ref={fileInput} type="file" hidden disabled={busy} onChange={e=>{
+         <input ref={fileInput} type="file" hidden disabled={busy||!filesAllowed} onChange={e=>{
            const chosen=e.target.files?.[0];e.target.value="";
            if(chosen)attach(chosen);
          }}/>
-         <button className="icon" title={file?t("Сначала уберите прикреплённый файл."):t("Прикрепить файл до 4 ГиБ")} aria-label={t("Прикрепить файл")} disabled={busy||!!file} onClick={()=>fileInput.current?.click()}><Paperclip/></button>
-         <textarea rows={1} ref={box} value={text} title={t("Вставьте текст или скриншот (Ctrl+V)")} placeholder={room.isVault?t("Подпись или заметка…"):file?t("Подпись к файлу…"):to?t("Личное сообщение…"):t("Напишите сообщение…")} maxLength={12000} disabled={busy} onPaste={paste} onChange={e=>{editDraft();setText(e.target.value)}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
-         <button className={room.isVault?"primary save-file":"primary send"} aria-label={room.isVault?t("Сохранить"):t("Отправить")} disabled={!ready||busy||(!text.trim()&&!file)} onClick={send}>{room.isVault?t("Сохранить"):<Send/>}</button>
+         <button className="icon" title={!filesAllowed?t("Владелец отключил для вас отправку файлов."):file?t("Сначала уберите прикреплённый файл."):model?t("Для задания подойдёт текстовый файл TXT, MD, JSON или CSV в UTF-8 до 32 КиБ."):t("Прикрепить файл до 4 ГиБ")} aria-label={t("Прикрепить файл")} disabled={busy||!!file||!filesAllowed} onClick={()=>fileInput.current?.click()}><Paperclip/></button>
+         {!room.isVault&&<button className="icon" title={t("Эмодзи")} aria-label={t("Эмодзи")} disabled={busy||!ready} onClick={()=>open("emoji")}><Smile/></button>}
+         <textarea rows={1} ref={box} value={body} title={t("Вставьте текст или скриншот (Ctrl+V)")} placeholder={room.isVault?t("Подпись или заметка…"):model?t("Опишите задание…"):file?t("Подпись к файлу…"):to?t("Личное сообщение…"):t("Напишите сообщение…")} maxLength={messageLimit-prefix.length} disabled={busy} onPaste={paste} onChange={e=>{editDraft();setText(prefix+e.target.value)}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
+         <button className={room.isVault?"primary save-file":"primary send"} aria-label={room.isVault?t("Сохранить"):t("Отправить")} disabled={!ready||busy||!!blocked||(!text.trim()&&!file)} onClick={send}>{room.isVault?t("Сохранить"):<Send/>}</button>
         </div>
        </div>
      </>}
    </section>
-   {dialog&&<Pop title={({create:t("Новый чат"),join:t("Войти по коду"),invite:t("Пригласить в чат"),people:t("Участники чата"),confirm:t("Приглашение в чат"),device:t("Вход на компьютере"),ai:t("ChatGPT и Codex"),classic:t("Личный плагин Classic"),assignment:t("Поручение для ИИ")})[dialog]} close={close}>
+   {dialog&&<Pop title={({create:t("Новый чат"),join:t("Войти по коду"),invite:t("Пригласить в чат"),people:t("Участники чата"),confirm:t("Приглашение в чат"),device:t("Вход на компьютере"),ai:t("ChatGPT и Codex"),classic:t("Личный плагин Classic"),assignment:t("Поручение для ИИ"),manage:t("Настройки чата"),emoji:t("Эмодзи")})[dialog]} close={close}>
      {warning}
+     {dialog==="emoji"&&room&&!room.isVault&&<EmojiTray emojis={settings?.emojis??[]} choose={addEmoji}/>}
+     {dialog==="manage"&&room&&room.ownerId===me.id&&settings?.defaults&&<RoomEditor
+       settings={settings} members={members.filter(u=>u.id!==room.ownerId)} busy={busy} close={close}
+       save={changes=>run(async()=>{
+         const next=await api<{settings:RoomSettings}>("updateRoom",{roomId:room.id,...changes});
+         if(active.current===room.id){applySettings(room.id,next.settings);open("")}
+       })}
+       remove={(version,confirmName)=>run(async()=>{
+         const result=await api<{ok:true}>("deleteRoom",{roomId:room.id,version,confirmName});
+         if(!result.ok)throw Error("Ошибка сервера");
+         forgetRoom(room.id,true);
+       })}/>}
      {dialog==="device"&&<Device me={me} report={report}/>}
      {dialog==="assignment"&&assignment&&room?.isVault&&<Assignment doc={assignment} me={me} rooms={chats} done={()=>{setAssigned(assignment.id);close()}}/>}
      {dialog==="ai"&&<div className="stack">
@@ -473,16 +573,16 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
      </div>}
      {dialog==="classic"&&<ClassicPanel me={me} report={report}/>}
      {dialog==="people"&&!room?.isVault&&members.map(u=><div className="member" key={u.id}><Icon name={u.name} person/><span>{u.name}{me.id===u.id?t(" (вы)"):""}<small>{u.id===room?.ownerId?t("Владелец · "):""}{u.id.slice(-5)}</small></span>
-       {u.id!==me.id&&<button className="soft" onClick={()=>{editDraft();setTo(u.id);close();box.current?.focus()}}><LockKeyhole/>{t("Лично")}</button>}</div>)}
-     {dialog==="invite"&&room&&!room.isVault&&<div className="stack">
+       {u.id!==me.id&&privateAllowed&&<button className="soft" onClick={()=>{editDraft();setTo(u.id);close();box.current?.focus()}}><LockKeyhole/>{t("Лично")}</button>}</div>)}
+     {dialog==="invite"&&room&&!room.isVault&&(room.ownerId!==me.id&&!rights?.invite?<p>{t("Владелец чата ограничил это действие.")}</p>:<div className="stack">
       {invitation?<><p>{t("Передайте код участникам. В программе им нужно выбрать «Войти по коду» и проверить название чата «")}{room.name}{t("».")}</p>
        <input className="ticket" value={invitation.code} readOnly aria-label={t("Код чата")} onFocus={e=>e.target.select()}/>
        <small>{t("Действует до ")}{new Date(invitation.expiresAt).toLocaleString(format,{dateStyle:"long",timeStyle:"short"})}.</small>
        <button className="primary" onClick={()=>run(async()=>{try{await navigator.clipboard.writeText(invitation.code);setCopied(true)}catch{throw Error("Выделите и скопируйте код вручную")}})}>{copied?<Check/>:<Clipboard/>}{copied?t("Скопировано"):t("Скопировать код чата")}</button></>:
        <><p>{t("Любой, у кого есть код, сможет войти в чат «")}{room.name}{t("» в течение семи дней. Новый код отменит предыдущее приглашение.")}</p>
        <button className="primary" disabled={busy} onClick={()=>run(async()=>{setInvitation(await api<{code:string,expiresAt:number}>("inviteCode",{roomId:rid}))})}><KeyRound/>{t("Создать код чата")}</button></>}
-       <button className="plain" disabled={busy} onClick={()=>run(async()=>{await api("revoke",{roomId:rid});open("")})}>{t("Отозвать приглашение")}</button>
-     </div>}
+       {room.ownerId===me.id&&<button className="plain" disabled={busy} onClick={()=>run(async()=>{await api("revoke",{roomId:rid});open("")})}>{t("Отозвать приглашение")}</button>}
+     </div>)}
      {["create","join","confirm"].includes(dialog)&&<form className="stack" onSubmit={e=>{e.preventDefault();submitRoom()}}>
        {dialog==="confirm"?<p>{t("Присоединиться к чату ")}<b>{locale==="en"?"“":"«"}{pending?.name}{locale==="en"?"”":"»"}</b>{t("? Участники увидят ваше имя.")}</p>:
        <label>{dialog==="create"?t("Название чата"):t("Код чата")}<input autoFocus required autoComplete="off" spellCheck={false} value={value} onChange={e=>setValue(e.target.value)} maxLength={dialog==="create"?64:512} placeholder={dialog==="create"?t("Например, «Команда проекта»"):"XXXX-XXXX-XXXX-XXXX"}/></label>}

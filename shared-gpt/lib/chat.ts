@@ -1,4 +1,10 @@
-import { env } from "cloudflare:workers";
+import { ApiError, bucket, database } from "./storage";
+import {
+  authorizeDelivery, changed, controlRoom, readRoom, reapRoomFiles, settingsFor,
+  type RoomAccess,
+} from "./rooms";
+
+export { ApiError, bucket, database } from "./storage";
 
 export type Person = { id: string; name: string };
 type Room = { id: string; name: string; ownerId: string; isVault?: true };
@@ -18,22 +24,6 @@ const noAccess = "Нет доступа к этому чату.";
 const signedOut = "Войдите в аккаунт, чтобы продолжить.";
 const tokenPattern = /^[0-9a-f]{64}$/;
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
-export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
-    super(message);
-  }
-}
-
-export function database() {
-  if (!env.DB) throw new ApiError(503, "Хранилище чатов недоступно.");
-  return env.DB;
-}
-
-export function bucket() {
-  if (!env.BUCKET) throw new ApiError(503, "Хранилище файлов недоступно.");
-  return env.BUCKET;
-}
 
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
@@ -218,8 +208,10 @@ export async function validateDelivery(me: Person, roomId: string, input: Input)
   return { requestId, recipient, text };
 }
 
-async function send(me: Person, roomId: string, input: Input, source: Source) {
+async function send(me: Person, room: RoomAccess, input: Input, source: Source) {
+  const roomId = room.id;
   const { requestId, recipient, text } = await validateDelivery(me, roomId, input);
+  authorizeDelivery(room, recipient, text, source, input.file != null || input.fileId != null);
   if (input.fileId != null && (source !== "ai" || input.file != null))
     throw new ApiError(400, "Для пересылки через ИИ укажите только идентификатор вложения.");
   const ref = input.fileId == null ? null : id(input.fileId);
@@ -242,30 +234,42 @@ async function send(me: Person, roomId: string, input: Input, source: Source) {
 
   const fileId = file || forwarded ? crypto.randomUUID() : null;
   const key = "attachments/" + fileId;
+  async function retireFile() {
+    if (!file) return;
+    // The original room may already be gone after a lost commit response.
+    // The cleanup lease checks forwards in every room before touching R2.
+    await db.prepare("INSERT OR IGNORE INTO discarded_files (object_id,handle,retry_at) VALUES (?,NULL,0)")
+      .bind(fileId).run();
+    await reapRoomFiles();
+  }
   if (file) await bucket().put(key, file.bytes);
   let row: MessageRow | null;
   try {
     row = await db.prepare(
       "INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature,file_id,file_name,file_size,object_id) " +
       "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM uploads WHERE owner=? AND request_id=?) " +
+      "AND EXISTS (SELECT 1 FROM rooms WHERE id=? AND settings_version=?) " +
+      "AND (? IS NULL OR EXISTS (SELECT 1 FROM messages WHERE file_id=?)) " +
       "ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING *"
     ).bind(crypto.randomUUID(), roomId, me.id, recipient, text, Date.now(), source, requestId, signature,
       fileId, file?.name ?? forwarded?.file_name ?? null, file?.bytes.length ?? forwarded?.file_size ?? null,
-      forwarded?.object_id ?? null, me.id, requestId).first<MessageRow>();
+      forwarded?.object_id ?? null, me.id, requestId, roomId, room.version, ref, ref).first<MessageRow>();
   } catch (error) {
     // A response may be lost after commit. Never delete an attachment referenced by a committed row.
     const committed = await find();
-    if (file && committed?.file_id !== fileId) await bucket().delete(key);
+    if (committed?.file_id !== fileId) await retireFile();
     if (committed) return replay(committed);
     throw error;
   }
   if (row) return { message: message(row) };
 
   // Another request with the same id won the race. Its object uses a different, random key.
-  if (file) await bucket().delete(key);
+  await retireFile();
   const winner = await find();
-  if (!winner) throw new ApiError(409, "Этот запрос уже используется для загрузки файла.");
-  return replay(winner);
+  if (winner) return replay(winner);
+  if ((await readRoom(roomId, me.id)).version !== room.version) throw changed();
+  if (ref) await visibleFile(me, ref);
+  throw new ApiError(409, "Этот запрос уже используется для загрузки файла.");
 }
 
 function newRoomCode() {
@@ -311,6 +315,7 @@ export async function execute(user: Person | null, input: Input, source: Source)
     throw new ApiError(403, "Для этого действия откройте приложение.");
 
   if (action === "home") {
+    if (source === "chat") await reapRoomFiles();
     const records = (await db.prepare(
       "SELECT r.id,r.name,r.owner_id AS ownerId,r.vault_owner IS NOT NULL AS vault FROM rooms r JOIN members m ON r.id=m.room_id " +
       "WHERE m.user_id=? AND (r.vault_owner IS NULL OR r.vault_owner=m.user_id) ORDER BY m.joined_at DESC,r.id"
@@ -349,18 +354,29 @@ export async function execute(user: Person | null, input: Input, source: Source)
   if (action === "download") return download(me, id(input.fileId));
 
   const roomId = id(input.roomId);
+  const room = await readRoom(roomId, me.id);
+  if (action === "roomSettings" || action === "updateRoom" || action === "deleteRoom")
+    return controlRoom(room, me.id, input);
   if (action === "invite" || action === "inviteCode" || action === "revoke") {
+    if (room.vault || (action === "revoke" && !room.owner))
+      throw new ApiError(403, "Управлять приглашениями может только создатель чата.");
+    if (!room.permissions.invite) throw new ApiError(403, "Владелец чата ограничил это действие.");
     const token = action === "invite" ? newToken() : action === "inviteCode" ? newRoomCode() : null;
     const expiresAt = token ? Date.now() + 7 * day : null;
-    const updated = await db.prepare("UPDATE rooms SET invite_hash=?,invite_until=? WHERE id=? AND owner_id=? AND vault_owner IS NULL RETURNING id")
-      .bind(token ? await hash(token) : null, expiresAt, roomId, me.id).first();
-    if (!updated) throw new ApiError(403, "Управлять приглашениями может только создатель чата.");
+    const updated = await db.prepare(
+      "UPDATE rooms SET invite_hash=?,invite_until=? WHERE id=? AND settings_version=? AND vault_owner IS NULL RETURNING id"
+    ).bind(token ? await hash(token) : null, expiresAt, roomId, room.version).first();
+    if (!updated) throw changed();
     if (!token) return { ok: true };
     if (action === "inviteCode") return { code: token.match(/.{4}/g)!.join("-"), expiresAt };
     return { url: siteOrigin + "/?join=" + token };
   }
-  await requireMember(roomId, me.id);
-  if (action === "members" || action === "history") return history(me, roomId, input);
-  if (action === "send") return send(me, roomId, input, source);
+  if (action === "members" || action === "history") {
+    const data = await history(me, roomId, input);
+    if (action === "history" && source === "chat" && !room.vault)
+      return { ...data, settings: settingsFor(room) };
+    return data;
+  }
+  if (action === "send") return send(me, room, input, source);
   throw new ApiError(400, "Неизвестное действие.");
 }
