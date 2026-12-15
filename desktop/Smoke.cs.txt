@@ -258,7 +258,7 @@ public partial class MainWindow
             throw new Exception("missing update entry");
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("статусом задач Codex") || !DialogInfo.Text.Contains("диагностика") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("помощника обновлений") || !DialogInfo.Text.Contains("список изменений") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -322,7 +322,7 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("Track Codex tasks") || !english.DialogInfo.Text.Contains("Diagnostics") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("update helper") || !english.DialogInfo.Text.Contains("shows what changed") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();

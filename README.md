@@ -9,9 +9,11 @@
 Invite your team to a room with a code. Share text, voice messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SharedGPT-Setup-1.7.1-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.7.1">What’s new in 1.7.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SharedGPT-Setup-1.7.2-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.7.2">What’s new in 1.7.2</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SHA256SUMS.txt">SHA-256</a>
 </p>
+
+If you have **1.7.0 or 1.7.1** installed, run the 1.7.2 installer once in the same folder. No uninstall is needed.
 
 <p align="center">
   <picture>
@@ -22,7 +24,7 @@ Invite your team to a room with a code. Share text, voice messages, AI answers a
 
 ## Start your first chat
 
-1. **Install for your Windows account.** Run `SharedGPT-Setup-1.7.1-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.7.2-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
@@ -92,20 +94,24 @@ The updated app recognizes a standard Codex warning before a task starts and can
 
 ## Updates
 
-- **From an installed 1.7.0 copy**, open **Settings → Updates**, choose **Apply on exit** for 1.7.1 and wait until the files are ready. Finish signing in and let tasks and transfers complete, send or clear drafts and close the main window. The app updates without a wizard, then restarts and shows what changed.
-- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.7.1**, then **Update**. Finish any file transfers before updating.
-- **From 1.4.1**, install 1.7.1 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
-- **From a ZIP**, **Update** starts the installer. To stay portable, download the new ZIP manually.
+**If 1.7.0 or 1.7.1 is installed**, run the 1.7.2 setup wizard once. In both older versions, the update helper stops before it can replace files. Closing the window will not apply the update even if the app shows that it is ready.
 
-For future releases, open **Settings → Updates** to see your version, release notes and available updates on GitHub.
+Finish tasks and transfers, send or clear drafts and close the app and Codex. Run `SharedGPT-Setup-1.7.2-x64.exe` and select the existing installation folder. **You do not need to uninstall first.** Reopen the app and check that **Settings → Updates** shows version 1.7.2.
+
+**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.7.2. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
+
+- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.7.2**, then **Update**. Finish any file transfers before updating.
+- **From 1.4.1**, install 1.7.2 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+
+**Starting with an installed 1.7.2 copy**, you can allow file updates on a normal exit. When a compatible package is available, open **Settings → Updates**. This screen shows your version and the release notes.
 
 - **One time.** Select **Apply on exit** to prepare this release even if automatic checks are off.
 - **Automatically.** Enable **Check at startup and every 6 hours** and **Update app files on exit**.
 - **Later** cancels a one-time update and defers automatic updates until the next launch.
 
-The app adds or replaces files in the installation folder on a normal exit. If the package is unavailable or verification fails, the app defers the update without downloading the installer.
+Wait until the files are ready. Finish signing in and wait for tasks and transfers to complete. Send or clear drafts and close the main window. After a successful file update, the app restarts automatically and shows what changed. If the package is unavailable or verification fails, the app defers the update without downloading the installer.
 
-The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
+The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
 
 ## Send a file from Classic or Codex
 

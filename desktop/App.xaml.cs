@@ -21,8 +21,13 @@ public partial class App : Application
 #if !SHARED_GPT_SMOKE
         if (e.Args.FirstOrDefault() == "--apply-update")
         {
-            StartupUri = null;
+            // A helper must never schedule the chat window. WPF rejects a null StartupUri.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            if (e.Args.Length != 3)
+            {
+                Shutdown(2);
+                return;
+            }
             LocalReports.Event("update.start");
             int result = Updates.ApplyAfterExit(e.Args);
             LocalReports.Event(result == 0 ? "update.completed" : "update.failed");
@@ -32,6 +37,7 @@ public partial class App : Application
         LocalReports.Event("app.start");
         Exit += (_, _) => LocalReports.Event("app.exit");
         Updates.StartupFlags(e.Args);
+        StartupUri = new Uri("MainWindow.xaml", UriKind.Relative);
 #endif
         base.OnStartup(e);
     }

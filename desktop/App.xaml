@@ -1,6 +1,6 @@
 <Application x:Class="SharedChat.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:SharedChat" StartupUri="MainWindow.xaml">
+             xmlns:local="clr-namespace:SharedChat">
  <Application.Resources>
   <local:ThemePalette x:Key="ThemeColors"/>
   <SolidColorBrush x:Key="Ink" Color="{Binding Ink, Source={StaticResource ThemeColors}, Mode=OneWay}"/>
