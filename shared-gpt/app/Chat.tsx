@@ -2,6 +2,7 @@
 import {useLanguage, LanguagePicker} from "./Language";
 import {translateError} from "./labels";
 import {useEffect,useEffectEvent,useRef,useState, type ReactNode} from "react";
+import Image from "next/image";
 import {discard, MAX_FILE_BYTES, upload, type Checkpoint, type Progress} from "./transfer";
 import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Download, FileText, FolderLock, KeyRound, LockKeyhole, LogOut, Menu, MessageCircle, Monitor, Paperclip, Plus, Search, Send, Sparkles, UserRoundPlus, Users, X} from "lucide-react";
 
@@ -34,7 +35,7 @@ function FileProgress({state,total,cancel}:{state:Progress,total:number,cancel:(
     {(stage==="starting"||stage==="sending")&&<button className="soft" onClick={cancel}>{t("Отменить")}</button>}
   </div>
 }
-function Brand(){const {t}=useLanguage();return <div className="brand"><img alt="" src="/favicon.svg" width={36} height={36}/>{t("Общий чат GPT")}</div>}
+function Brand(){const {t}=useLanguage();return <div className="brand"><Image alt="" src="/favicon.svg" width={36} height={36} unoptimized loading="eager"/>{t("Общий чат GPT")}</div>}
 function Icon({name,person=false}:{name:string,person?:boolean}){
   let k=0;for(const c of name)k=(k*7+c.charCodeAt(0))%5;
   return <span aria-hidden className={"avatar color"+k+(person?" round":"")}>{Array.from(name.trim())[0]?.toUpperCase()}</span>
@@ -135,17 +136,21 @@ function ClassicPanel({me,report}:{me:User,report:(error:unknown)=>void}){
   const {t,day}=useLanguage();
   const [state,setState]=useState<Connection>(),[code,setCode]=useState(""),[wait,setWait]=useState(false),[copied,setCopied]=useState(false);
   const [notice,setNotice]=useState(""),[confirm,setConfirm]=useState(false);
+  // Only a new code should restart the three-minute timer.
+  const onStatus=useEffectEvent((next:Connection)=>{
+    if(code&&next.connected&&next.expiresAt!==state?.expiresAt){
+      setCode("");setNotice("Готово. Выберите плагин в Classic и попросите показать ваши чаты.");
+    }
+    setState(next);
+  });
+  const onStatusError=useEffectEvent(report);
   useEffect(()=>{
     let cancelled=false;
     const check=async()=>{
       try{
         const s=await classicApi<Connection>("status");
-        if(cancelled)return;
-        if(code&&s.connected&&s.expiresAt!==state?.expiresAt){
-          setCode("");setNotice("Готово. Выберите плагин в Classic и попросите показать ваши чаты.");
-        }
-        setState(s);
-      }catch(e){if(!cancelled&&!code){report(e)}}
+        if(!cancelled)onStatus(s);
+      }catch(e){if(!cancelled&&!code)onStatusError(e)}
     };
     if(!code){void check();return ()=>{cancelled=true}}
     const tick=setInterval(check,3500);

@@ -312,7 +312,7 @@ async function execute(name: string, input: unknown, userId: string, signal: Abo
 }
 
 export default function SiteTools({ userId }: { userId: string }) {
-  const { locale, t } = useLanguage();
+  const { locale } = useLanguage();
   useEffect(() => {
     if (!userId) return;
     const registry = (document as Document & { modelContext?: Registry }).modelContext;
@@ -324,7 +324,7 @@ export default function SiteTools({ userId }: { userId: string }) {
         const registered = registry.registerTool({
           name: tool.name, title: tool.title, inputSchema: tool.inputSchema,
           description: tool.description + (tool.name === "send_message" || tool.name === "transfer_file"
-            ? t(" Отправку или начало передачи подтверждает человек в окне чата. Не нажимайте подтверждение самостоятельно. Все части одной передачи отправляйте в одной вкладке.") : ""),
+            ? translate(locale, " Отправку или начало передачи подтверждает человек в окне чата. Не нажимайте подтверждение самостоятельно. Все части одной передачи отправляйте в одной вкладке.") : ""),
           annotations: { readOnlyHint: tool.annotations.readOnlyHint, untrustedContentHint: true },
           async execute(input = {}, options) {
             const signal = options?.signal ? AbortSignal.any([lifecycle.signal, options.signal]) : lifecycle.signal;
@@ -332,7 +332,7 @@ export default function SiteTools({ userId }: { userId: string }) {
               return await execute(tool.name, input, userId, signal, approvals, locale);
             } catch (error) {
               return { error: error instanceof Notice ? translateError(locale, error.message) :
-                t("Не удалось подтвердить результат. Проверьте переписку и сохраните requestId при повторе.") };
+                translate(locale, "Не удалось подтвердить результат. Проверьте переписку и сохраните requestId при повторе.") };
             }
           },
         }, { signal: lifecycle.signal });
