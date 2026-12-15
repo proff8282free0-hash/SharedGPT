@@ -60,6 +60,7 @@ public partial class MainWindow
     private void RenderFeed(bool atEnd, bool showJump = false)
     {
         PrepareChatImages();
+        PruneTaskReceipts();
         Feed.Children.Clear();
         Blank.Visibility = Vis(messages.Count == 0);
         EmptyHeading.Text = current?.IsVault == true ? L.Pick("Здесь пока нет файлов", "No files yet") : L.Pick("Пока нет сообщений", "No messages yet");
@@ -116,6 +117,7 @@ public partial class MainWindow
             AttachClassicMenu(text);
             body.Children.Add(text);
         }
+        AddTaskBadge(body, message);
         AddAgentTaskButton(body, message);
         if (message.File is Attachment file)
         {

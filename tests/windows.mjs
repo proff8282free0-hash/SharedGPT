@@ -81,7 +81,7 @@ try {
   const filesOnly = process.argv.includes("--files-only");
   await run(process.execPath, ["tests/files.mjs", port, ...(full ? ["--full"] : [])]);
   if (!filesOnly) {
-    for (const suite of ["loopback", "classic", "site-tools", "room-settings", "web-images", "message-actions"]) {
+    for (const suite of ["loopback", "classic", "site-tools", "room-settings", "web-images", "message-actions", "task-status"]) {
       await run(process.execPath, ["tests/" + suite + ".mjs", port]);
     }
     if (!process.argv.includes("--server-only")) {

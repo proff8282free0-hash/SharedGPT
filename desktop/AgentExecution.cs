@@ -101,9 +101,77 @@ internal static class AgentExecution
         "developer_instructions=\"" + Instructions + "\""
     ];
 
-    private static ChatError Unavailable() => new(L.Pick(
-        "Не удалось запустить ограниченный режим Codex. Проверьте вход и версию приложения Codex.",
-        "Restricted Codex mode is unavailable. Check your Codex sign-in and app version."));
+    private const int OutputLimit = 512 * 1024;
+    private enum Problem
+    {
+        Missing, Workspace, Policy, Features, Servers, Launch, Timeout, Exit, TooLarge,
+        Failed, UnexpectedItem, Incomplete, InvalidText, Protocol
+    }
+
+    // Only fixed categories and localized guidance leave this boundary. CLI output and
+    // exceptions may contain private content, identifiers, paths and other diagnostics.
+    private static ChatError Failure(Problem problem)
+    {
+        switch (problem)
+        {
+            case Problem.Missing:
+                LocalReports.Event("codex.cli-missing");
+                return new(L.Pick("Приложение Codex для Windows не найдено. Проверьте установку.",
+                    "Codex for Windows was not found. Check the installation."));
+            case Problem.Workspace:
+                LocalReports.Event("codex.workspace");
+                return new(L.Pick("Не удалось подготовить пустую временную папку для задания Codex.",
+                    "Could not prepare an empty temporary folder for this Codex task."));
+            case Problem.Policy:
+                LocalReports.Event("codex.policy");
+                return new(L.Pick("Не удалось исключить влияние системных настроек Codex. Задание не запущено.",
+                    "Could not rule out system-wide Codex settings. The task was not started."));
+            case Problem.Features:
+                LocalReports.Event("codex.features");
+                return new(L.Pick("Не удалось подтвердить ограничения инструментов. Проверьте версию Codex.",
+                    "Could not verify tool restrictions. Check your Codex version."));
+            case Problem.Servers:
+                LocalReports.Event("codex.mcp");
+                return new(L.Pick("Не удалось подтвердить, что серверы MCP отключены для задания. Запуск отменён.",
+                    "Could not verify that MCP servers were disabled for this task. Launch cancelled."));
+            case Problem.Launch:
+                LocalReports.Event("codex.launch");
+                return new(L.Pick("Не удалось запустить Codex или получить его вывод. Проверьте установку.",
+                    "Could not start Codex or read its output. Check the installation."));
+            case Problem.Timeout:
+                LocalReports.Event("codex.timeout");
+                return new(L.Pick("Codex не закончил работу за две минуты. Попробуйте сократить задание.",
+                    "Codex did not finish within two minutes. Try a shorter task."));
+            case Problem.Exit:
+                LocalReports.Event("codex.exit");
+                return new(L.Pick("Codex завершился с ошибкой. Проверьте вход в приложение и доступ к модели.",
+                    "Codex exited with an error. Check your sign-in and model access."));
+            case Problem.TooLarge:
+                LocalReports.Event("codex.output-limit");
+                return new(L.Pick("Вывод Codex слишком большой. Запросите более короткий ответ.",
+                    "Codex output exceeded the limit. Request a shorter answer."));
+            case Problem.Failed:
+                LocalReports.Event("codex.turn-failed");
+                return new(L.Pick("Codex сообщил об ошибке задания. Проверьте доступ к модели в приложении Codex.",
+                    "Codex reported a task error. Check model access in the Codex app."));
+            case Problem.UnexpectedItem:
+                LocalReports.Event("codex.unsafe-item");
+                return new(L.Pick("Codex сообщил о действии вне разрешённого текстового режима. Ответ отклонён.",
+                    "Codex reported an action outside the allowed text-only mode. The reply was rejected."));
+            case Problem.Incomplete:
+                LocalReports.Event("codex.incomplete");
+                return new(L.Pick("Codex не вернул завершённый текстовый ответ. Попробуйте ещё раз.",
+                    "Codex did not return a complete text reply. Try again."));
+            case Problem.InvalidText:
+                LocalReports.Event("codex.invalid-text");
+                return new(L.Pick("В ответе Codex есть недопустимые символы. Ответ отклонён.",
+                    "The Codex reply contains unsupported characters and was rejected."));
+            default:
+                LocalReports.Event("codex.protocol");
+                return new(L.Pick("Не удалось проверить формат ответа Codex. Проверьте версию приложения.",
+                    "Could not verify the Codex response format. Check the app version."));
+        }
+    }
 
     internal enum Command { Features, Servers, Analyze }
 
@@ -113,7 +181,7 @@ internal static class AgentExecution
         {
             CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = workspace,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false, true)
         };
         // Preserve Windows account discovery for Codex login. Never forward API
         // keys, custom endpoints, proxy configuration or parent agent variables.
@@ -122,7 +190,7 @@ internal static class AgentExecution
                      "ProgramData", "ProgramFiles", "USERNAME", "TEMP", "TMP", "USERDOMAIN" })
             if (Environment.GetEnvironmentVariable(key) is string value) start.Environment[key] = value;
         start.Environment["PATH"] = Environment.SystemDirectory;
-        if (command != Command.Analyze) start.Environment["CODEX_HOME"] = inspectionHome ?? throw Unavailable();
+        if (command != Command.Analyze) start.Environment["CODEX_HOME"] = inspectionHome ?? throw Failure(Problem.Workspace);
         foreach (var feature in Disabled)
         {
             start.ArgumentList.Add("--disable");
@@ -138,7 +206,7 @@ internal static class AgentExecution
             Command.Features => ["features", "list"],
             Command.Servers => ["mcp", "list", "--json"],
             Command.Analyze => ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--json", "-"],
-            _ => throw Unavailable()
+            _ => throw Failure(Problem.Launch)
         };
         foreach (var arg in operation) start.ArgumentList.Add(arg);
         return start;
@@ -163,11 +231,11 @@ internal static class AgentExecution
     private static void CheckMachineConfig()
     {
         string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-        if (!Path.IsPathFullyQualified(programData)) throw Unavailable();
+        if (!Path.IsPathFullyQualified(programData)) throw Failure(Problem.Policy);
         try
         {
             File.GetAttributes(Path.Combine(programData, "OpenAI", "Codex", "config.toml"));
-            throw Unavailable();
+            throw Failure(Problem.Policy);
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
@@ -178,14 +246,22 @@ internal static class AgentExecution
         // The two inspection subcommands do not accept --ignore-user-config.
         // Isolate both from the user's login, configured MCP servers and plugins.
         var home = Directory.CreateTempSubdirectory("SharedGPT-Policy-");
+        var stage = Problem.Features;
         try
         {
             var features = StartInfo(cli, workspace, Command.Features, home.FullName);
-            if (!Restricted(await Invoke(features, null, token))) throw Unavailable();
+            if (!Restricted(await Invoke(features, null, token, stage))) throw Failure(stage);
+            stage = Problem.Servers;
             var servers = StartInfo(cli, workspace, Command.Servers, home.FullName);
-            using var listing = JsonDocument.Parse(await Invoke(servers, null, token));
+            using var listing = JsonDocument.Parse(await Invoke(servers, null, token, stage));
             if (listing.RootElement.ValueKind != JsonValueKind.Array || listing.RootElement.GetArrayLength() != 0)
-                throw Unavailable();
+                throw Failure(stage);
+        }
+        catch (ChatError) { throw; }
+        catch (Exception)
+        {
+            token.ThrowIfCancellationRequested();
+            throw Failure(stage);
         }
         finally
         {
@@ -197,50 +273,123 @@ internal static class AgentExecution
         }
     }
 
-    // Consume only final answer text. Never put CLI diagnostics, commands,
-    // intermediate reasoning, or an unfinished response in a user's draft.
+    // The CLI can encode a startup warning as a completed error item. Never classify
+    // an arbitrary error by timing alone or use its message as part of the reply.
+    private static bool StartupNotice(JsonElement item)
+    {
+        foreach (var field in item.EnumerateObject())
+            if (field.Name is not ("type" or "message" or "id" or "severity") || field.Value.ValueKind != JsonValueKind.String)
+                return false;
+        if (!item.TryGetProperty("message", out var message)) return false;
+        bool classified = item.TryGetProperty("severity", out var severity);
+        if (classified && severity.GetString() != "warning") return false;
+        string text = message.GetString()!.Trim();
+        const string disabledHost = "Code Mode is unavailable because code-mode host is disabled";
+        if (classified && text.StartsWith(disabledHost, StringComparison.Ordinal))
+            return text.Length == disabledHost.Length || text[disabledHost.Length] is '.' or ',' or ':' or ';' or ' ' or '\n' or '\r';
+        return HasPrefix("WARNING:") || HasPrefix("Under-development features enabled:");
+
+        bool HasPrefix(string prefix) =>
+            text.Length > prefix.Length && text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Only completed text from one successful turn can reach a draft or an approved reply.
     internal static string Answer(string output)
     {
-        string? answer = null;
-        bool started = false, complete = false;
+        if (output.Length > OutputLimit) throw Failure(Problem.TooLarge);
+        try { return ReadTurn(output); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw Failure(Problem.Protocol);
+        }
+    }
+
+    private static void CheckStatus(JsonElement value, string? type)
+    {
+        if (value.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null)
+            throw Failure(Problem.Failed);
+        if (!value.TryGetProperty("status", out var status)) return;
+        if (type is "item.completed" or "turn.completed"
+                ? status.GetString() != "completed"
+                : status.GetString() is not ("started" or "in_progress"))
+            throw Failure(Problem.Failed);
+    }
+
+    private static string ReadTurn(string output)
+    {
+        string? answer = null, pendingType = null, pendingId = null;
+        bool thread = false, started = false, complete = false, notice = false;
         foreach (var line in output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            if (complete) throw Unavailable();
+            if (complete) throw Failure(Problem.Protocol);
             using var document = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var entry = document.RootElement;
-            switch (entry.GetProperty("type").GetString())
+            string? type = entry.GetProperty("type").GetString();
+            CheckStatus(entry, type);
+            switch (type)
             {
                 case "thread.started":
-                    if (started) throw Unavailable();
+                    if (thread || started) throw Failure(Problem.Protocol);
+                    thread = true;
                     break;
                 case "turn.started":
-                    if (started) throw Unavailable();
+                    if (!thread || started) throw Failure(Problem.Protocol);
                     started = true;
                     break;
                 case "item.started":
                 case "item.completed":
-                    if (!started) throw Unavailable();
                     var item = entry.GetProperty("item");
-                    if (item.GetProperty("type").GetString() is "reasoning") break;
-                    if (item.GetProperty("type").GetString() != "agent_message") throw Unavailable();
-                    if (entry.GetProperty("type").GetString() == "item.completed")
-                        answer = item.GetProperty("text").GetString();
+                    CheckStatus(item, type);
+                    string? kind = item.GetProperty("type").GetString();
+                    if (kind == "error")
+                    {
+                        if (!thread || started || notice || type != "item.completed" || !StartupNotice(item))
+                            throw Failure(Problem.Failed);
+                        notice = true;
+                        break;
+                    }
+                    if (kind is not ("agent_message" or "reasoning")) throw Failure(Problem.UnexpectedItem);
+                    if (!started || answer != null) throw Failure(Problem.Protocol);
+                    string? id = item.TryGetProperty("id", out var itemId) ? itemId.GetString() : null;
+                    if (type == "item.started")
+                    {
+                        if (pendingType != null) throw Failure(Problem.Protocol);
+                        pendingType = kind;
+                        pendingId = id;
+                        break;
+                    }
+                    if (pendingType != null && (pendingType != kind || pendingId != id)) throw Failure(Problem.Protocol);
+                    pendingType = pendingId = null;
+                    if (kind == "reasoning") break;
+                    string? phase = item.TryGetProperty("phase", out var part) ? part.GetString() : null;
+                    if (phase == "commentary") break;
+                    if (phase is not (null or "final_answer")) throw Failure(Problem.Protocol);
+                    answer = item.GetProperty("text").GetString();
+                    if (string.IsNullOrWhiteSpace(answer)) throw Failure(Problem.Incomplete);
                     break;
                 case "turn.completed":
+                    if (!started || pendingType != null || answer == null) throw Failure(Problem.Incomplete);
                     complete = true;
                     break;
-                default: throw Unavailable();
+                case "error":
+                case "turn.failed":
+                    throw Failure(Problem.Failed);
+                default: throw Failure(Problem.Protocol);
             }
         }
-        if (!started || !complete || string.IsNullOrWhiteSpace(answer)) throw Unavailable();
-        CheckText(answer);
+        if (!complete || answer == null) throw Failure(Problem.Incomplete);
+        if (answer.Length > TextLimit) throw Failure(Problem.TooLarge);
+        try { CheckText(answer); }
+        catch (ChatError) { throw Failure(Problem.InvalidText); }
+        if (notice) LocalReports.Event("codex.notice");
         return answer;
     }
 
-    private static async Task<string> Invoke(ProcessStartInfo info, string? prompt, CancellationToken token)
+    private static async Task<string> Invoke(ProcessStartInfo info, string? prompt, CancellationToken token,
+        Problem exitFailure = Problem.Exit)
     {
         token.ThrowIfCancellationRequested();
-        using var process = Process.Start(info) ?? throw Unavailable();
+        using var process = Process.Start(info) ?? throw Failure(Problem.Launch);
         void Stop()
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
@@ -257,13 +406,13 @@ internal static class AgentExecution
             int count;
             while ((count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), token)) > 0)
             {
-                if (builder.Length + count > 512 * 1024) throw Unavailable();
+                if (builder.Length + count > OutputLimit) throw Failure(Problem.TooLarge);
                 builder.Append(buffer, 0, count);
             }
             await process.WaitForExitAsync(token);
             await errors;
             token.ThrowIfCancellationRequested();
-            if (process.ExitCode != 0) throw Unavailable();
+            if (process.ExitCode != 0) throw Failure(exitFailure);
             return builder.ToString();
         }
         finally { Stop(); }
@@ -271,28 +420,42 @@ internal static class AgentExecution
 
     internal static async Task<string> Analyze(string prompt, CancellationToken token)
     {
-        var cli = CodexSetup.Locate() ?? throw Unavailable();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromMinutes(2));
-        var workspace = Directory.CreateTempSubdirectory("SharedGPT-");
+        DirectoryInfo? workspace = null;
+        var stage = Problem.Missing;
+        LocalReports.Event("codex.start");
         try
         {
+            deadline.Token.ThrowIfCancellationRequested();
+            var cli = CodexSetup.Locate() ?? throw Failure(stage);
+            stage = Problem.Workspace;
+            workspace = Directory.CreateTempSubdirectory("SharedGPT-");
+            stage = Problem.Policy;
             CheckMachineConfig();
+            stage = Problem.Workspace;
             await Inspect(cli, workspace.FullName, deadline.Token);
-            if (workspace.EnumerateFileSystemInfos().Any()) throw Unavailable();
+            if (workspace.EnumerateFileSystemInfos().Any()) throw Failure(stage);
+            stage = Problem.Launch;
             var command = StartInfo(cli, workspace.FullName, Command.Analyze);
-            return Answer(await Invoke(command, prompt, deadline.Token));
+            string reply = Answer(await Invoke(command, prompt, deadline.Token));
+            deadline.Token.ThrowIfCancellationRequested();
+            LocalReports.Event("codex.success");
+            return reply;
         }
-        catch (ChatError) { throw; }
-        catch (Exception)
+        catch (Exception) when (token.IsCancellationRequested)
         {
-            token.ThrowIfCancellationRequested();
-            throw Unavailable();
+            LocalReports.Event("codex.cancelled");
+            throw new OperationCanceledException(token);
         }
+        catch (Exception) when (deadline.IsCancellationRequested) { throw Failure(Problem.Timeout); }
+        catch (ChatError) { throw; }
+        catch (DecoderFallbackException) { throw Failure(Problem.InvalidText); }
+        catch (Exception) { throw Failure(stage); }
         finally
         {
             // Only our empty task directory. No recursive deletion or shell commands.
-            try { workspace.Delete(); }
+            try { workspace?.Delete(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
@@ -354,16 +517,93 @@ internal static class AgentExecutionChecks
         Check(AgentExecution.Restricted(listing) && !AgentExecution.Restricted("") &&
               !AgentExecution.Restricted(listing.Replace("shell_tool  stable  false", "shell_tool  stable  true")) &&
               !AgentExecution.Restricted(listing.Replace("view_image", "missing")), "preflight");
-        const string output = """
-            {"type":"thread.started"}
-            {"type":"turn.started"}
-            {"type":"item.completed","item":{"type":"agent_message","text":"done"}}
-            {"type":"turn.completed"}
-            """;
-        Check(AgentExecution.Answer(output) == "done", "result");
-        Reject(() => AgentExecution.Answer(output.Replace("agent_message", "mcp_tool_call")));
-        Reject(() => AgentExecution.Answer(output.Replace("agent_message", "command_execution")));
-        Reject(() => AgentExecution.Answer(output.Replace("turn.completed", "turn.failed")));
+        const string thread = """{"type":"thread.started"}""";
+        const string warning = """{"type":"item.completed","item":{"id":"item_0","type":"error","message":"WARNING: synthetic-private"}}""";
+        const string disabledHost = """{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Code Mode is unavailable because code-mode host is disabled","severity":"warning"}}""";
+        const string turn = """{"type":"turn.started"}""";
+        const string reasoning = """{"type":"item.completed","item":{"type":"reasoning","text":"synthetic-private"}}""";
+        const string commentary = """{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"synthetic-private"}}""";
+        const string reply = """{"type":"item.completed","item":{"type":"agent_message","text":"done"}}""";
+        const string end = """{"type":"turn.completed"}""";
+        const string failure = """{"type":"error","message":"synthetic-private"}""";
+        static string Read(params string[] events) => AgentExecution.Answer(string.Join("\r\n", events));
+        int rejected = 0;
+        void Refuse(params string[] events)
+        {
+            try { Read(events); }
+            catch (ChatError ex)
+            {
+                Check(!ex.Message.Contains("synthetic-private", StringComparison.Ordinal), "diagnostic exposed");
+                rejected++;
+                return;
+            }
+            throw new InvalidOperationException("Accepted unsafe or incomplete Codex stream");
+        }
+
+        Check(Read(thread, turn, reply, end) == "done", "baseline");
+        foreach (var label in new[] { "WARNING:", "Warning:", "warning:", "Under-development features enabled:" })
+            Check(Read(thread, warning.Replace("WARNING:", label), turn, reply, end) == "done", "startup notice");
+        string classified = warning.Replace("\"id\":", "\"severity\":\"warning\",\"id\":");
+        Check(Read(thread, classified, turn, reply, end) == "done", "classified warning");
+        Check(Read(thread, disabledHost, turn, reply, end) == "done", "disabled code mode host");
+        Check(Read(thread, disabledHost.Replace("disabled", "disabled. synthetic-private"), turn, reply, end) == "done",
+            "disabled code mode host with details");
+        foreach (var severity in new[] { "error", "fatal", "info", "unknown", "" })
+        {
+            Refuse(thread, disabledHost.Replace("warning", severity), turn, reply, end);
+            Refuse(thread, classified.Replace("warning", severity), turn, reply, end);
+        }
+        Refuse(thread, disabledHost.Replace(",\"severity\":\"warning\"", ""), turn, reply, end);
+        Refuse(thread, disabledHost.Replace("\"warning\"", "null"), turn, reply, end);
+        Refuse(thread, disabledHost.Replace("disabled", "disabledOther"), turn, reply, end);
+        Refuse(thread, disabledHost.Replace("Code Mode", "Unknown"), turn, reply, end);
+        Refuse(thread, turn, disabledHost, reply, end);
+        Refuse(thread, disabledHost, turn, reply);
+        Refuse(thread, disabledHost, turn, reply, end.Replace("completed", "failed"));
+        Check(Read(thread, turn, reasoning, commentary, reply.Replace("\"text\"", "\"phase\":\"final_answer\",\"text\""),
+            end) == "done", "only final answer");
+        Check(Read(thread, turn, reply.Replace("item.completed", "item.started"), reply, end) == "done", "paired message");
+        Refuse(warning, thread, turn, reply, end);
+        Refuse(thread, warning, warning, turn, reply, end);
+        Refuse(thread, warning.Replace("WARNING:", "failure"), turn, reply, end);
+        Refuse(thread, warning.Replace("WARNING:", "error mentioning WARNING:"), turn, reply, end);
+        Refuse(thread, warning.Replace("WARNING: synthetic-private", "WARNING:"), turn, reply, end);
+        Refuse(thread, warning.Replace("item.completed", "item.started"), turn, reply, end);
+        Refuse(thread, warning.Replace("\"id\":", "\"command\":\"synthetic-private\",\"id\":"), turn, reply, end);
+        Refuse(thread, turn, warning, reply, end);
+        Refuse(thread, warning, turn, end);
+        Refuse(thread, warning, turn, reply);
+        Refuse(thread, warning, turn, reply, end.Replace("completed", "failed"));
+        Refuse(thread, warning, turn, reply, """{"type":"turn.completed","status":"failed"}""");
+        Refuse(thread, warning, turn, reply, """{"type":"turn.completed","error":"synthetic-private"}""");
+        foreach (string kind in new[] { "mcp_tool_call", "command_execution", "file_change", "web_search", "unknown" })
+        {
+            string item = reply.Replace("agent_message", kind);
+            Refuse(thread, warning, turn, item, reply, end);
+            Refuse(thread, item.Replace("item.completed", "item.started"), turn, reply, end);
+        }
+        Refuse(thread, failure, turn, reply, end);
+        Refuse(thread, warning, turn, reply, end, failure);
+        Refuse(thread, warning, turn, reasoning, end);
+        Refuse(thread, warning, turn, commentary, end);
+        Refuse(thread, warning, reply, end);
+        Refuse(thread, reply, turn, reply, end);
+        Refuse(thread, warning, turn, "{", reply, end);
+        Refuse(thread, turn, """{"type":"item.completed","item":{}}""", reply, end);
+        Refuse(thread, turn, reply, """{"type":"turn.failed","type":"turn.completed"}""");
+        Refuse(thread, warning.Replace("\"item\":", "\"status\":\"failed\",\"item\":"), turn, reply, end);
+        Refuse(thread, turn, reply.Replace("\"text\":", "\"error\":\"synthetic-private\",\"text\":"), end);
+        Refuse(thread, turn, reply.Replace("\"text\":", "\"status\":\"incomplete\",\"text\":"), end);
+        Refuse(thread, turn, reply.Replace("\"text\":", "\"phase\":\"unknown\",\"text\":"), end);
+        Refuse(thread, thread, turn, reply, end);
+        Refuse(thread, turn, turn, reply, end);
+        Refuse(thread, turn, reply, reply, end);
+        Refuse(thread, turn, reply.Replace("item.completed", "item.started"), end);
+        Refuse(thread, turn, reply.Replace("done", " "), end);
+        Refuse(thread, turn, reply.Replace("done", "hidden\\u202e"), end);
+        Refuse(thread, turn, reply.Replace("done", new string('x', AgentExecution.TextLimit + 1)), end);
+        Refuse(new string(' ', 512 * 1024 + 1));
+        Console.WriteLine($"OK Codex streams, 10 accepted and {rejected} rejected, no CLI or model calls");
     }
 }
 #endif

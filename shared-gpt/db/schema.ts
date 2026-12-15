@@ -61,6 +61,19 @@ export const messages = sqliteTable("messages", {
     .where(sql`${table.revision} > 0`),
 ]);
 
+// A task's latest row owns its state. Keep old attempt ids until deletion so
+// a late retry cannot reclaim a task after a newer device has taken over.
+export const taskAttempts = sqliteTable("task_attempts", {
+  seq: integer("seq").primaryKey({ autoIncrement: true }),
+  messageId: text("message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),
+  attemptId: text("attempt_id").notNull(),
+  status: text("status").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, table => [
+  uniqueIndex("task_attempt").on(table.messageId, table.attemptId),
+  index("task_latest").on(table.messageId, table.seq),
+]);
+
 export const codes = sqliteTable("device_codes", {
   userId: text("user_id").primaryKey(),
   name: text("name").notNull(),

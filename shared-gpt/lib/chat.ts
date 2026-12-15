@@ -181,7 +181,13 @@ export async function requireMember(roomId: string, userId: string) {
   if (!member) throw new ApiError(403, noAccess);
 }
 
-async function history(me: Person, roomId: string, input: Input) {
+function isCodexTask(row: MessageRow) {
+  return row.recipient_id !== null && row.sender_id !== row.recipient_id && row.revision === 0 &&
+    /^\[SharedGPT:Codex\]\r?\n/i.test(row.text) && !!row.text.slice(row.text.indexOf("\n") + 1).trim();
+}
+
+async function history(me: Person, room: RoomAccess, input: Input) {
+  const roomId = room.id;
   const db = database();
   const members = (await db.prepare("SELECT user_id AS id,name FROM members WHERE room_id=? ORDER BY joined_at,user_id")
     .bind(roomId).all<Person>()).results;
@@ -197,18 +203,30 @@ async function history(me: Person, roomId: string, input: Input) {
   // One snapshot for the page and the invalidation counter. Private changes
   // must never invalidate another participant's pages or reveal activity.
   const [page, changes] = await db.batch([
-    db.prepare("SELECT * FROM messages WHERE room_id=? AND deleted_at IS NULL AND " + visible +
+    db.prepare("SELECT messages.*,(SELECT status FROM task_attempts WHERE message_id=messages.id " +
+      "ORDER BY seq DESC LIMIT 1) AS task_status FROM messages WHERE room_id=? AND deleted_at IS NULL AND " + visible +
       " AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT 51")
       .bind(roomId, me.id, me.id, before, before),
     db.prepare("SELECT COALESCE(SUM(revision),0) AS version FROM messages WHERE room_id=? AND revision>0 AND " + visible)
       .bind(roomId, me.id, me.id),
   ]);
-  const rows = page.results as MessageRow[];
+  const rows = page.results as (MessageRow & { task_status: string | null })[];
+  const visiblePage = rows.slice(0, 50).reverse();
+  // Both read_messages bridges forward only messages. Keep the sparse receipt
+  // map for the clients and never expose an attempt id or the lookahead row.
+  const taskStates: Record<string, string> = {};
+  const messages = visiblePage.map(row => {
+    const data = message(row);
+    if (room.vault || !isCodexTask(row)) return data;
+    if (row.task_status) taskStates[row.id] = row.task_status;
+    return { ...data, taskStatus: row.task_status ?? "sent" };
+  });
   const changesVersion = (changes.results[0] as { version: number }).version;
-  return { members, messages: rows.slice(0, 50).reverse().map(message), more: rows.length > 50, changesVersion };
+  return { members, messages, more: rows.length > 50, changesVersion, taskStates };
 }
 
-const target = { roomId: z.string(), messageId: z.string(), expectedRevision: z.number().int().nonnegative() };
+const messageTarget = { roomId: z.string(), messageId: z.string() };
+const target = { ...messageTarget, expectedRevision: z.number().int().nonnegative() };
 const change = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("edit"), ...target, text: z.string() }),
   z.strictObject({ action: z.literal("delete"), ...target }),
@@ -253,7 +271,9 @@ export async function changeMessage(me: Person, input: unknown) {
 
   // Retain the idempotency keys and cursor, but erase the body, original
   // signature and all file grants. Enqueue cleanup in the same transaction.
-  const [, removed] = await db.batch([
+  const [, , removed] = await db.batch([
+    db.prepare("DELETE FROM task_attempts WHERE message_id IN (SELECT id FROM messages WHERE " + guard + ")")
+      .bind(...args),
     db.prepare("INSERT OR IGNORE INTO discarded_files (object_id,handle,retry_at) " +
       "SELECT COALESCE(object_id,file_id),NULL,0 FROM messages WHERE file_id IS NOT NULL AND " + guard)
       .bind(...args),
@@ -264,6 +284,100 @@ export async function changeMessage(me: Person, input: unknown) {
   if (!removed.results.length) throw conflict;
   if (row.file_id) await reapRoomFiles();
   return { ok: true };
+}
+
+// Delivery has no attempt id. The empty key is reserved for that initial receipt.
+const attemptId = z.string().uuid().toLowerCase();
+const taskChange = z.union([
+  z.strictObject({ action: z.literal("taskStatus"), ...messageTarget, status: z.literal("delivered") }),
+  z.strictObject({ action: z.literal("taskStatus"), ...messageTarget, attemptId,
+    status: z.enum(["accepted", "running", "completed", "failed"]) }),
+  z.strictObject({ action: z.literal("taskReply"), ...messageTarget, attemptId, text: z.string() }),
+]);
+const takeoverDelay = 5 * 60_000;
+
+export async function changeTask(me: Person, input: unknown) {
+  const parsed = taskChange.safeParse(input);
+  if (!parsed.success) throw new ApiError(400, "Некорректный запрос.");
+  const data = parsed.data;
+  const messageId = id(data.messageId);
+  const room = await readRoom(id(data.roomId), me.id);
+  const db = database();
+  const task = await db.prepare(
+    "SELECT * FROM messages WHERE id=? AND room_id=? AND recipient_id=? AND sender_id<>recipient_id " +
+    "AND revision=0 AND deleted_at IS NULL"
+  ).bind(messageId, room.id, me.id).first<MessageRow>();
+  if (room.vault || !task || !isCodexTask(task))
+    throw new ApiError(404, "Сообщение недоступно.");
+
+  const author = await readRoom(room.id, task.sender_id);
+  if (author.version !== room.version) throw changed();
+  if (data.action === "taskReply" || (data.status !== "delivered" && data.status !== "failed")) {
+    authorizeDelivery(author, me.id, task.text, task.source, !!task.file_id);
+    authorizeDelivery(room, task.sender_id, "", "ai", !!task.file_id);
+  }
+  const conflict = new ApiError(409, "Состояние задания изменилось. Обновите переписку.");
+  const now = Date.now();
+  // Every mutation selects the *current* attempt inside its D1 transaction.
+  // Recheck both memberships, immutable task and the policy used above.
+  const current = " FROM messages m JOIN rooms r ON r.id=m.room_id " +
+    "LEFT JOIN task_attempts a ON a.seq=(SELECT seq FROM task_attempts WHERE message_id=m.id ORDER BY seq DESC LIMIT 1) " +
+    "WHERE m.id=? AND m.room_id=? AND m.sender_id=? AND m.recipient_id=? AND m.revision=0 AND m.deleted_at IS NULL " +
+    "AND r.vault_owner IS NULL AND r.settings_version=? " +
+    "AND EXISTS (SELECT 1 FROM members WHERE room_id=m.room_id AND user_id=m.sender_id) " +
+    "AND EXISTS (SELECT 1 FROM members WHERE room_id=m.room_id AND user_id=m.recipient_id)";
+  const args = [messageId, room.id, task.sender_id, me.id, room.version];
+  if (data.action === "taskStatus") {
+    const delivery = data.status === "delivered";
+    const key = delivery ? "" : data.attemptId;
+    let write: D1PreparedStatement;
+    if (delivery || data.status === "accepted") {
+      // Old UUIDs stay reserved even after failure or takeover. Receipt retries
+      // never move the state backwards or renew an in-flight attempt's lease.
+      const allowed = delivery ? " AND a.seq IS NULL" :
+        " AND (a.seq IS NULL OR a.status IN ('delivered','failed') OR " +
+        "(a.status IN ('accepted','running') AND a.updated_at<=?))";
+      write = db.prepare("INSERT INTO task_attempts (message_id,attempt_id,status,updated_at) " +
+        "SELECT m.id,?,?,?" + current + allowed + " ON CONFLICT(message_id,attempt_id) DO NOTHING")
+        .bind(key, data.status, now, ...args, ...(delivery ? [] : [now - takeoverDelay]));
+    } else {
+      const from = data.status === "running" ? "a.status='accepted'" :
+        data.status === "failed" ? "a.status IN ('accepted','running')" : "a.status='running'";
+      write = db.prepare("UPDATE task_attempts SET status=?,updated_at=? WHERE seq=(SELECT a.seq" +
+        current + " AND a.attempt_id=? AND " + from + ")").bind(data.status, now, ...args, key);
+    }
+    const [, latest] = await db.batch<{ status: string; attempt_id: string }>([
+      write, db.prepare("SELECT a.status,a.attempt_id" + current).bind(...args),
+    ]);
+    const state = latest.results[0];
+    if (!state?.status || (!delivery && (state.attempt_id !== key || state.status !== data.status))) throw conflict;
+    return { status: state.status };
+  }
+
+  const prefix = /^(?:Ответ Codex|Codex reply)\n/.exec(data.text);
+  if (!prefix || !data.text.slice(prefix[0].length).trim() || data.text.length > 12_000 ||
+      /[\x00\ud800-\udfff]/u.test(data.text) || /\[SharedGPT:/i.test(data.text))
+    throw new ApiError(400, "Некорректный запрос.");
+
+  // Ordinary sends require a UUID. This server-only request key reserves one
+  // reply per task across *all* attempts, including a retry after a lost response.
+  const requestId = "codex:" + messageId;
+  const signature = await hash(JSON.stringify([data.attemptId, data.text]));
+  const replyId = crypto.randomUUID();
+  const [, , result] = await db.batch<MessageRow>([
+    db.prepare("INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature) " +
+      "SELECT ?,m.room_id,m.recipient_id,m.sender_id,?,?,'ai',?,?" + current +
+      " AND a.attempt_id=? AND a.status='running' ON CONFLICT(sender_id,request_id) DO NOTHING")
+      .bind(replyId, data.text, now, requestId, signature, ...args, data.attemptId),
+    db.prepare("UPDATE task_attempts SET status='replied',updated_at=? WHERE message_id=? AND attempt_id=? " +
+      "AND status='running' AND EXISTS (SELECT 1 FROM messages WHERE id=? AND request_id=?)")
+      .bind(now, messageId, data.attemptId, replyId, requestId),
+    db.prepare("SELECT * FROM messages WHERE sender_id=? AND request_id=? AND signature=? AND revision=0 " +
+      "AND deleted_at IS NULL AND EXISTS (SELECT 1" + current + " AND a.attempt_id=? AND a.status='replied')")
+      .bind(me.id, requestId, signature, ...args, data.attemptId),
+  ]);
+  if (!result.results[0]) throw conflict;
+  return { message: message(result.results[0]), status: "replied" };
 }
 
 export async function validateDelivery(me: Person, roomId: string, input: Input) {
@@ -443,7 +557,7 @@ export async function execute(user: Person | null, input: Input, source: Source)
     return { url: siteOrigin + "/?join=" + token };
   }
   if (action === "members" || action === "history") {
-    const data = await history(me, roomId, input);
+    const data = await history(me, room, input);
     if (action === "history" && source === "chat" && !room.vault)
       return { ...data, settings: settingsFor(room) };
     return data;

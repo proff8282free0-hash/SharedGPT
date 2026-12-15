@@ -180,6 +180,145 @@ public partial class MainWindow
     private Grid? imageLayer;
     private CancellationTokenSource? viewerStop;
     private Image? enlargedImage;
+    private ImageViewport? imageViewport;
+
+    // Keep the grab point in viewport coordinates. The picture itself moves under the mouse.
+    private sealed class ImageViewport : IDisposable
+    {
+        private readonly Window owner;
+        private readonly TextBlock info;
+        private readonly string metadata;
+        private readonly string hint = L.Pick("Зажмите левую кнопку мыши и тяните снимок. Можно использовать стрелки и колесо.",
+            "Hold the left mouse button and drag the image. You can also use the arrow keys or mouse wheel.");
+        private Point? anchor;
+        private bool actual;
+        internal ScrollViewer Scroll { get; }
+        internal Button Zoom { get; }
+        internal bool Dragging => anchor.HasValue;
+        internal bool CanPan => actual && (Scroll.ScrollableWidth > 0 || Scroll.ScrollableHeight > 0);
+
+        internal ImageViewport(Window owner, Grid layer, ScrollViewer scroll, Image picture,
+            Button zoom, TextBlock info, int width, int height)
+        {
+            this.owner = owner;
+            this.info = info;
+            metadata = info.Text;
+            Scroll = scroll;
+            Zoom = zoom;
+            zoom.IsEnabled = true;
+            zoom.Click += (_, _) =>
+            {
+                Stop();
+                actual = !actual;
+                scroll.ScrollToHome();
+                scroll.VerticalScrollBarVisibility = scroll.HorizontalScrollBarVisibility =
+                    actual ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
+                picture.Width = actual ? width : double.NaN;
+                picture.Height = actual ? height : double.NaN;
+                zoom.Content = actual ? L.Pick("Вписать", "Fit") : "100%";
+                zoom.ToolTip = actual ? L.Pick("Вписать в окно", "Fit to window") : L.Pick("Исходный размер", "Actual size");
+                Refresh();
+            };
+            scroll.Background = Brushes.Transparent;
+            scroll.ScrollChanged += (_, _) => Refresh();
+            scroll.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (!CanPan) return;
+                scroll.Focus();
+                if (!scroll.CaptureMouse()) return;
+                Begin(e.GetPosition(scroll));
+                e.Handled = true;
+            };
+            scroll.PreviewMouseMove += (_, e) =>
+            {
+                if (!Dragging) return;
+                if (!scroll.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) { Stop(); return; }
+                Move(e.GetPosition(scroll));
+                e.Handled = true;
+            };
+            scroll.PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                if (!Dragging) return;
+                e.Handled = true;
+                Stop();
+            };
+            scroll.LostMouseCapture += (_, _) => anchor = null;
+            scroll.LostKeyboardFocus += (_, _) => Stop();
+            owner.Deactivated += Deactivated;
+            scroll.PreviewMouseWheel += (_, e) =>
+            {
+                if (!CanPan) return;
+                Stop();
+                // Preserve normal vertical wheel behavior. A wide-only image still scrolls.
+                if (scroll.ScrollableWidth > 0 && (scroll.ScrollableHeight == 0 || Keyboard.Modifiers == ModifierKeys.Shift))
+                {
+                    scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta * 0.4);
+                    e.Handled = true;
+                }
+            };
+            layer.PreviewKeyDown += (_, e) =>
+            {
+                if (Keyboard.Modifiers == ModifierKeys.None && Navigate(e.Key)) e.Handled = true;
+            };
+        }
+
+        private void Refresh()
+        {
+            if (!CanPan) Stop();
+            if (Scroll.Focusable == CanPan) return;
+            Scroll.Focusable = CanPan;
+            Scroll.Cursor = CanPan ? Cursors.Hand : null;
+            info.Text = CanPan ? metadata + "  ·  " + hint : metadata;
+            AutomationProperties.SetHelpText(Scroll, CanPan ? hint : "");
+        }
+
+        internal void Begin(Point pointer)
+        {
+            if (!CanPan) { Stop(); return; }
+            anchor = new Point(pointer.X + Scroll.HorizontalOffset, pointer.Y + Scroll.VerticalOffset);
+        }
+
+        internal void Move(Point pointer)
+        {
+            if (anchor is not Point origin || !CanPan) return;
+            Scroll.ScrollToHorizontalOffset(Math.Clamp(origin.X - pointer.X, 0, Scroll.ScrollableWidth));
+            Scroll.ScrollToVerticalOffset(Math.Clamp(origin.Y - pointer.Y, 0, Scroll.ScrollableHeight));
+        }
+
+        internal bool Navigate(Key key)
+        {
+            if (!CanPan) return false;
+            switch (key)
+            {
+                case Key.Left: Scroll.LineLeft(); break;
+                case Key.Right: Scroll.LineRight(); break;
+                case Key.Up: Scroll.LineUp(); break;
+                case Key.Down: Scroll.LineDown(); break;
+                case Key.PageUp: Scroll.PageUp(); break;
+                case Key.PageDown: Scroll.PageDown(); break;
+                case Key.Home: Scroll.ScrollToHome(); break;
+                case Key.End: Scroll.ScrollToEnd(); break;
+                default: return false;
+            }
+            Stop();
+            return true;
+        }
+
+        private void Stop()
+        {
+            anchor = null;
+            if (Scroll.IsMouseCaptured) Scroll.ReleaseMouseCapture();
+        }
+
+        private void Deactivated(object? sender, EventArgs e) => Stop();
+
+        public void Dispose()
+        {
+            owner.Deactivated -= Deactivated;
+            actual = false;
+            Refresh();
+        }
+    }
 
     private bool CurrentImage(ImageSession session, PreviewEntry entry) =>
         !closed && chatImages == session && session.Service == account && current?.Id == session.Room &&
@@ -438,18 +577,7 @@ public partial class MainWindow
             status.Visibility = Visibility.Collapsed;
             picture.Source = full;
             info.Text = $"PNG  ·  {full.PixelWidth} × {full.PixelHeight}  ·  {Bytes(entry.File.Size)}";
-            bool actual = false;
-            zoom.IsEnabled = true;
-            zoom.Click += (_, _) =>
-            {
-                actual = !actual;
-                scroll.VerticalScrollBarVisibility = scroll.HorizontalScrollBarVisibility =
-                    actual ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-                picture.Width = actual ? full.PixelWidth : double.NaN;
-                picture.Height = actual ? full.PixelHeight : double.NaN;
-                zoom.Content = actual ? L.Pick("Вписать", "Fit") : "100%";
-                zoom.ToolTip = actual ? L.Pick("Вписать в окно", "Fit to window") : L.Pick("Исходный размер", "Actual size");
-            };
+            imageViewport = new ImageViewport(this, imageLayer, scroll, picture, zoom, info, full.PixelWidth, full.PixelHeight);
         }
         catch (Exception)
         {
@@ -469,6 +597,8 @@ public partial class MainWindow
     private void CloseChatImage()
     {
         if (imageLayer == null) return;
+        imageViewport?.Dispose();
+        imageViewport = null;
         viewerStop?.Cancel();
         viewerStop = null;
         if (enlargedImage != null) enlargedImage.Source = null;

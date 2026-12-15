@@ -258,7 +258,7 @@ public partial class MainWindow
             throw new Exception("missing update entry");
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("скриншот") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("статусом задач Codex") || !DialogInfo.Text.Contains("диагностика") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -322,7 +322,7 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("screenshot") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("Track Codex tasks") || !english.DialogInfo.Text.Contains("Diagnostics") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();
@@ -342,6 +342,9 @@ public partial class MainWindow
         Console.WriteLine("OK isolated English window, localized service errors, RU/EN language controls and restoration");
         ComputerHelpChecks.Run();
         MessageActionChecks.Run();
+        LocalReports.Check();
+        TaskStatusChecks.Run();
+        await AgentReplyChecks.RunAsync();
         PatchInstallChecks.Run();
         await PatchClientChecks.RunAsync();
         await CheckAutoUpdateSmoke();
@@ -654,6 +657,7 @@ public partial class MainWindow
             catch (ChatError) { }
             Snapshot("voice");
             await CheckMessageActions(bob, observer, bobId);
+            await CheckTaskStatusExchange(bob, observer, bobId, name => Snapshot(name));
             Console.WriteLine("OK private voice delivery, caption, bytes and access control");
             foreach (var bad in new[] { "", "  ", "@all", " @all ", "@ALL" })
             {

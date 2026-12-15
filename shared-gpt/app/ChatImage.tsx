@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Expand, ImageOff, Shrink, X, ZoomIn } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Expand, ImageOff, Move, Shrink, X, ZoomIn } from "lucide-react";
 import { fetchPng, ImageSessionExpired, queuePreview, type PictureFile } from "./chatImages";
+import { bindImagePan } from "./imagePan";
 import { useLanguage } from "./Language";
 
 type Props = { file: PictureFile; viewer: string; expire: () => void };
@@ -61,25 +62,35 @@ function Pixels({ file: { id, name, size }, viewer, expire, full = false }: Prop
 function Viewer({ close, ...props }: Props & { close: () => void }) {
   const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const hint = useId();
   const [actual, setActual] = useState(false);
   useEffect(() => {
     const current = dialog.current!;
     current.showModal();
     return () => current.close();
   }, []);
+  useEffect(() => {
+    if (actual && frame.current) return bindImagePan(frame.current);
+  }, [actual]);
+  const mode = actual ? t("Вписать в окно") : t("Исходный размер");
   return <dialog ref={dialog} className="image-viewer" aria-label={t("Просмотр изображения")}
     onCancel={e => { e.preventDefault(); close(); }} onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <header>
       <b className="truncate" title={props.file.name}>{props.file.name}</b>
-      <button className="icon" aria-label={actual ? t("Вписать в окно") : t("Исходный размер")}
-        title={actual ? t("Вписать в окно") : t("Исходный размер")} onClick={() => setActual(!actual)}>
+      <button className="image-mode" aria-label={mode} title={mode} onClick={() => setActual(!actual)}>
         {actual ? <Shrink/> : <Expand/>}
+        <span>{mode}</span>
       </button>
       <button className="icon" aria-label={t("Закрыть")} onClick={close}><X/></button>
     </header>
-    <div className={actual ? "image-frame actual" : "image-frame"} tabIndex={0}>
+    <div className={actual ? "image-frame actual" : "image-frame"} tabIndex={0} role="region"
+      aria-label={props.file.name} aria-describedby={actual ? hint : undefined} ref={frame}>
       <Pixels {...props} full/>
     </div>
+    {actual && <small id={hint} className="pan-tip"><Move aria-hidden="true"/>
+      {t("Удерживайте левую кнопку мыши и тяните снимок или используйте стрелки на клавиатуре.")}
+    </small>}
   </dialog>;
 }
 

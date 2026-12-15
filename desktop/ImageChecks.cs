@@ -2,7 +2,9 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -48,6 +50,86 @@ public partial class MainWindow
         var animated = (byte[])png.Clone();
         "acTL"u8.CopyTo(animated.AsSpan(37));
         Reject(animated);
+    }
+
+    private void CheckImagePan(ImageViewport view)
+    {
+        // The smoke window has no HWND. Feed viewport coordinates directly without taking
+        // the physical mouse. Use the real zoom, layout, scrolling and dismissal handlers.
+        var root = (FrameworkElement)Content;
+        var scroll = view.Scroll;
+        void Layout()
+        {
+            root.Measure(new Size(1034, 670));
+            root.Arrange(new Rect(0, 0, 1034, 670));
+            root.UpdateLayout();
+            scroll.UpdateLayout();
+        }
+        void Toggle()
+        {
+            view.Zoom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+        }
+        void At(double x, double y)
+        {
+            Layout();
+            if (Math.Abs(scroll.HorizontalOffset - x) > 0.9 || Math.Abs(scroll.VerticalOffset - y) > 0.9)
+                throw new Exception($"PNG viewport expected ({x}, {y}), got ({scroll.HorizontalOffset}, {scroll.VerticalOffset})");
+        }
+
+        scroll.Width = 160;
+        scroll.Height = 90;
+        At(0, 0);
+        view.Begin(new Point(120, 60));
+        if (view.Dragging || view.CanPan || view.Navigate(Key.Right)) throw new Exception("panned while fitting image");
+        Toggle();
+        if (!view.CanPan || scroll.Cursor != Cursors.Hand || scroll.ScrollableWidth < 100 || scroll.ScrollableHeight < 60 ||
+            scroll.HorizontalScrollBarVisibility != ScrollBarVisibility.Hidden ||
+            scroll.VerticalScrollBarVisibility != ScrollBarVisibility.Hidden ||
+            !AutomationProperties.GetHelpText(scroll).Contains(L.Pick("левую кнопку", "left mouse")))
+            throw new Exception("PNG 100% pan affordances missing");
+        view.Begin(new Point(120, 60));
+        view.Move(new Point(60, 35));
+        At(60, 25);
+        view.Move(new Point(90, 45));
+        At(30, 15);
+        scroll.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+        if (view.Dragging) throw new Exception("PNG lost capture retained the drag");
+        view.Move(new Point(0, 0));
+        At(30, 15);
+        view.Begin(new Point(80, 45));
+        view.Move(new Point(60, 30));
+        At(50, 30);
+        view.Move(new Point(-1000, -1000));
+        At(scroll.ScrollableWidth, scroll.ScrollableHeight);
+        view.Move(new Point(1000, 1000));
+        At(0, 0);
+        scroll.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, scroll, view.Zoom)
+            { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+        if (view.Dragging || !view.Navigate(Key.Right) || !view.Navigate(Key.Down) || view.Navigate(Key.Escape))
+            throw new Exception("PNG focus loss or keyboard navigation");
+        Layout();
+        if (scroll.HorizontalOffset <= 0 || scroll.VerticalOffset <= 0) throw new Exception("PNG arrows did not scroll");
+        view.Begin(new Point(50, 25));
+        Toggle();
+        At(0, 0);
+        if (view.CanPan || view.Dragging || scroll.Cursor == Cursors.Hand || (string)view.Zoom.Content != "100%")
+            throw new Exception("PNG Fit retained image drag or cursor");
+
+        scroll.Height = 240;
+        Toggle();
+        if (scroll.ScrollableHeight != 0 || !view.CanPan) throw new Exception("PNG single-axis pan missing");
+        scroll.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120)
+            { RoutedEvent = Mouse.PreviewMouseWheelEvent });
+        Layout();
+        if (scroll.HorizontalOffset <= 0 || scroll.VerticalOffset != 0) throw new Exception("PNG wide-image wheel");
+        scroll.Width = 500;
+        Layout();
+        if (view.CanPan || scroll.Cursor == Cursors.Hand) throw new Exception("PNG smaller than viewport is draggable");
+        scroll.Width = 160;
+        Layout();
+        view.Begin(new Point(30, 40));
+        if (!view.Dragging) throw new Exception("PNG close-during-drag precondition");
     }
 
     private async Task CheckChatImages(ChatMessage posted, byte[] expectedPng, ChatService recipient,
@@ -103,20 +185,23 @@ public partial class MainWindow
             enlargedImage?.Source is not System.Windows.Media.Imaging.BitmapSource { PixelWidth: 320, PixelHeight: 180 })
             throw new Exception("enlarged PNG or modal isolation failed");
         snapshot("chat-image-large");
+        var view = imageViewport ?? throw new Exception("missing PNG viewport");
+        CheckImagePan(view);
         Dismiss();
-        if (imageLayer != null || enlargedImage != null || Shade.Children.Count != 1 ||
+        if (imageLayer != null || enlargedImage != null || imageViewport != null || view.Dragging ||
+            view.Scroll.IsMouseCaptured || view.CanPan || Shade.Children.Count != 1 ||
             Shade.Children[0].Visibility != Visibility.Visible || !Shell.IsEnabled)
             throw new Exception("PNG did not close");
         var opening = OpenChatImage(session, entry);
         ClearChatImages();
         await opening;
-        if (chatImages != null || imageLayer != null || enlargedImage != null || entry.Thumb != null ||
+        if (chatImages != null || imageLayer != null || enlargedImage != null || imageViewport != null || entry.Thumb != null ||
             entry.Button != null || CurrentImage(session, entry) || session.Entries.Count != 0)
             throw new Exception("room reset retained a PNG or accepted a late preview");
         RenderFeed(true);
         if (posted.RecipientId == null) throw new Exception("expected a direct PNG test fixture");
         await CheckMultipartPng(session.Service, session.Room, posted.RecipientId, recipient, other);
-        Console.WriteLine("OK PNG validation, single + multipart, recipient isolation, preview cache, zoom, dismiss, cancellation and reset");
+        Console.WriteLine("OK PNG validation, single + multipart, recipient isolation, preview cache, zoom, XY panning, wheel, arrows, focus loss, dismiss, cancellation and reset");
     }
 
     private static async Task CheckMultipartPng(ChatService sender, string room, string target,

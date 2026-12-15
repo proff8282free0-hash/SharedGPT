@@ -2,6 +2,18 @@
 // content, member names, filenames, IDs or other user data to translate().
 export type Locale = "ru" | "en";
 export const english: Readonly<Record<string, string>> = {
+  "Удерживайте левую кнопку мыши и тяните снимок или используйте стрелки на клавиатуре.": "Drag the image with the left mouse button or use the arrow keys.",
+  "Статус задания Codex": "Codex task status",
+  "Отправлено": "Sent",
+  "Доставлено": "Delivered",
+  "Принято": "Accepted",
+  "Выполняется": "Running",
+  "Выполнено": "Completed",
+  "Ответ отправлен": "Replied",
+  "Ошибка": "Failed",
+  "Задание получено приложением адресата. Прочтение не подтверждено.": "The recipient’s app received the task. This does not confirm it was read.",
+  "Ответ остался на компьютере получателя.": "The reply stayed on the recipient’s computer.",
+  "Состояние задания изменилось. Обновите переписку.": "The task status changed. Refresh the chat.",
   "Изменить сообщение": "Edit message",
   "Удалить сообщение": "Delete message",
   "изменено": "edited",

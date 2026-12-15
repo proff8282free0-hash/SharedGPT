@@ -9,8 +9,8 @@
 Invite your team to a room with a code. Share text, voice messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SharedGPT-Setup-1.7.0-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.7.0">What’s new in 1.7.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SharedGPT-Setup-1.7.1-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.7.1">What’s new in 1.7.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SHA256SUMS.txt">SHA-256</a>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@ Invite your team to a room with a code. Share text, voice messages, AI answers a
 
 ## Start your first chat
 
-1. **Install for your Windows account.** Run `SharedGPT-Setup-1.7.0-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.7.1-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
@@ -35,7 +35,7 @@ In the header of your own message, select **… → Edit** or **Edit caption**, 
 
 To remove a message, choose **… → Delete… → Delete** or use the trash icon on the web and confirm. The message disappears for everyone who could see it. Downloaded and forwarded copies remain, and tasks already running continue. You can delete your AI tasks and PC help requests. Editing them is unavailable.
 
-Select a PNG thumbnail in chat to open it. On Windows, choose **100%** or **Fit**. On the web, choose **Actual size** or **Fit to window**. Press **Esc** or select **×** to close. The viewer supports static PNGs up to 32 MiB and 24 million pixels, with a maximum of 16,384 pixels per side. You can download other images as files.
+Select a PNG thumbnail in chat. Choose **100%** on Windows or **Actual size** on the web. If the image is larger than the window, hold the left mouse button and drag the image or use the arrow keys. Select **Fit** on Windows or **Fit to window** on the web to see the whole image. Press **Esc** or select **×** to close. The viewer supports static PNGs up to 32 MiB and 24 million pixels, with a maximum of 16,384 pixels per side. You can download other images as files.
 
 ## Personalize a chat
 
@@ -59,11 +59,24 @@ To handle incoming tasks, connect the app under **AI tasks** in the current room
 
 - **Run in Codex** uses your installed, signed-in Codex and your quota. The cloud model receives the task and attachment text. If the restricted mode check fails, the task will not run.
 - **Copy and open Classic** pauses automatic commands. Paste the request into a new Classic chat, review it and send it yourself. Paste the answer back into **Classic reply**.
-- Select **Private draft**, check the reply and the original sender, then choose **Send**.
+- To send manually, select **Private draft**, check the answer and original sender, then choose **Send**.
 
-**By default, each task needs your approval.** For a Codex task without a file, **Allow future tasks…** lets one member, including their AI, start up to five new private text tasks without further confirmation. Only allow someone you trust. Tasks run one at a time with no queue. Find results in **AI tasks**. **Revoke** below the chat title stops processing and clears the results. Switching chats or disconnecting resets permission.
+**By default, each task needs your approval.** For a Codex task without a file, **Allow future tasks…** lets one member, including their AI, start up to five new private text tasks without further confirmation. Only allow someone you trust. Tasks run one at a time with no queue. Find local results in **AI tasks**. **Revoke** below the chat title stops processing and clears the results. Switching chats or disconnecting resets permission.
 
 In the [web app](https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/), owners can open **Chat settings**. To send a task, choose a recipient and **Task for Codex** or **Task for Classic**. The recipient handles it in the Windows app.
+
+## Codex task status and replies
+
+The sender and recipient can see the status of a private Codex task on Windows and the web. A task shows **Sent** until delivery is confirmed. **Delivered** means the recipient’s active app received it. There is no read receipt. Next come **Accepted** and **Running**, followed by **Completed** (the answer stayed on the recipient’s PC), **Replied** (the answer was sent privately to the sender) or **Failed**. Classic and PC help do not use these statuses.
+
+**Sending replies without review is off by default.** The recipient can opt in on Windows. Approval to process the task is still required.
+
+- **One task.** In **Review task · Codex**, select **Send the reply privately to the sender without review** before **Run in Codex**. Only the original sender receives the full answer.
+- **Future tasks.** In **Allow future tasks…**, separately select **Send replies to the sender without review for up to 5 future tasks**, then **Allow**. This applies only to new private text tasks without files from the chosen member in the current room. One-time consent does not carry over.
+
+Revoking permission leaves sent replies in the chat. If delivery is unconfirmed, check the chat history before sending manually. The app does not automatically retry the reply.
+
+The updated app recognizes a standard Codex warning before a task starts and can still display a valid completed reply.
 
 ## PC help
 
@@ -79,19 +92,20 @@ In the [web app](https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/), owner
 
 ## Updates
 
-- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.7.0**, then **Update**. Finish any file transfers before updating.
-- **From 1.4.1**, install 1.7.0 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+- **From an installed 1.7.0 copy**, open **Settings → Updates**, choose **Apply on exit** for 1.7.1 and wait until the files are ready. Finish signing in and let tasks and transfers complete, send or clear drafts and close the main window. The app updates without a wizard, then restarts and shows what changed.
+- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.7.1**, then **Update**. Finish any file transfers before updating.
+- **From 1.4.1**, install 1.7.1 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
 - **From a ZIP**, **Update** starts the installer. To stay portable, download the new ZIP manually.
 
-In the installed 1.7.0 app, open **Settings → Updates** to see your version, release notes and newer stable releases on GitHub. For the next release, choose how to update.
+For future releases, open **Settings → Updates** to see your version, release notes and available updates on GitHub.
 
 - **One time.** Select **Apply on exit** to prepare this release even if automatic checks are off.
 - **Automatically.** Enable **Check at startup and every 6 hours** and **Update app files on exit**.
 - **Later** cancels a one-time update and defers automatic updates until the next launch.
 
-Wait for the files to be ready. Finish signing in, let transfers and tasks finish, send or clear drafts and close the main window. The app adds or replaces files in the installation folder without running a wizard. After a successful update, it restarts automatically and shows what changed. If no compatible package is available or verification fails, the app defers the update without downloading the installer.
+The app adds or replaces files in the installation folder on a normal exit. If the package is unavailable or verification fails, the app defers the update without downloading the installer.
 
-The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
+The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.1/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
 
 ## Send a file from Classic or Codex
 
@@ -108,6 +122,12 @@ Open the room and choose **ChatGPT Classic and Codex**. Each member can connect 
 With **Commands in Classic** on, the panel reads the active Classic input. Check the name and file in the preview **before pressing Enter**. Enter can send a pasted command immediately. Check the panel for delivery status before retrying. Codex asks you to confirm local file transfers in Windows.
 
 [Connect Classic and Codex](https://github.com/proff8282free0-hash/SharedGPT/wiki/Classic-and-Codex) · [Files and privacy](https://github.com/proff8282free0-hash/SharedGPT/wiki/Files-and-privacy)
+
+## Windows diagnostics
+
+In **Settings → Diagnostics**, select **Reports** or **Crashes** to open the local folders `%LOCALAPPDATA%\SharedGPTChat\Reports` and `%LOCALAPPDATA%\SharedGPTChat\Crashes`. To export, choose **App events**, **App crashes** or both, then select **Save report…**.
+
+The text file can include UTC timestamps, the version, event codes and anonymized error details. Reports are never sent automatically. Review the file before sharing it. A forced shutdown or disk failure can leave no record.
 
 ## Before you share
 

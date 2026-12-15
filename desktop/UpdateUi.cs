@@ -23,8 +23,8 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• Открывайте PNG и скриншоты прямо в чате.\n• Редактируйте и удаляйте свои сообщения. В настройках можно выбрать клавиши для новой строки и примерить тему до сохранения.\n• Запросы помощи на ПК требуют отдельного подтверждения получателя.\n• В настройках можно включить обновление файлов при выходе. После успешного обновления программа перезапустится и покажет изменения.",
-        "• View PNG images and screenshots in chat.\n• Edit and delete your own messages. Choose a new line shortcut and preview themes before saving in Settings.\n• Each request for help on a PC requires the recipient’s approval.\n• Enable file updates on exit in Settings. After a successful update, the app restarts and shows what’s new.");
+        "• Следите за статусом задач Codex прямо в чате. По отдельному разрешению ответ отправляется лично автору задания.\n• Исправлена обработка предупреждения Codex перед ответом. При сбое программа пояснит, на каком этапе он произошёл.\n• Передвигайте увеличенный снимок левой кнопкой мыши.\n• В настройках появилась диагностика с отдельными журналами работы и сбоев.",
+        "• Track Codex tasks in chat. With separate permission, Codex sends a private reply to the person who requested the task.\n• Fixed handling of a Codex startup warning. Errors now identify the step that failed.\n• Drag a full-size image with the left mouse button to pan.\n• Open Diagnostics in Settings for separate activity and crash reports.");
 
     private static bool installedNotesShown;
 

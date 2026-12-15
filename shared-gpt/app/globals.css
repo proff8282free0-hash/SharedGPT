@@ -271,6 +271,25 @@ dialog:has(.room-editor){width:min(510px,94vw)}
 .image-frame:focus-visible{outline-offset:-3px}
 .image-frame canvas{margin:auto;flex-shrink:0;max-height:100%;max-width:100%;object-fit:contain}
 .image-frame.actual canvas{max-height:none;max-width:none}
+.image-viewer .image-mode{flex-shrink:0;min-height:37px;padding:0 12px;color:white;background:#ffffff19;font-size:.87rem}
+.image-viewer .image-mode:hover{background:#ffffff31}
+.image-frame[data-pannable] canvas{cursor:grab;user-select:none}
+.image-frame[data-dragging],.image-frame[data-dragging] canvas{cursor:grabbing}
+.image-viewer .pan-tip{display:none;justify-content:center;padding:9px 16px;color:#edecff;background:#242435;font-size:.83rem}
+.image-frame[data-pannable]+.pan-tip{display:flex}
+@media(max-width:440px){
+ .image-viewer .image-mode{padding:0 8px;gap:6px}
+ .image-viewer .image-mode svg{width:16px}
+ .image-viewer .pan-tip{padding:7px 12px}
+}
+
+.task-progress{display:flex;align-items:flex-start;flex-direction:column;gap:5px;margin-top:10px}
+.task-progress>span{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;font-weight:600;background:#ffffffad;color:#484963;padding:4px 9px;border-radius:9px}
+.task-progress svg{width:16px;height:16px}
+.task-progress small{font-size:.8rem;color:#545365}
+.task-progress:is([data-stage=accepted],[data-stage=running])>span{color:#443aaa;background:#f8f6ff}
+.task-progress:is([data-stage=completed],[data-stage=replied])>span{color:#14603f;background:#edfff4}
+.task-progress[data-stage=failed]>span{color:#942327;background:#fff3f1}
 
 .message-tools{display:flex;align-items:center;margin:-5px -5px -5px -3px;gap:2px}
 .message-tools button{width:30px;height:30px;border-radius:9px;color:#56526e}

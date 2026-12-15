@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace SharedChat;
 
@@ -238,7 +239,94 @@ internal sealed class SettingsWindow : Window
             };
             key.LostKeyboardFocus += (_, _) => { if (capturing == action) EndCapture(); };
         }
+        AddDiagnostics(body);
         Refresh();
+    }
+
+    private void AddDiagnostics(StackPanel body)
+    {
+        body.Children.Add(Heading(L.Pick("Диагностика", "Diagnostics")));
+        body.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Small"),
+            Text = L.Pick("Время, версии и коды ошибок хранятся на этом ПК. Переписка и файлы в отчёт не попадают. Выберите разделы для сохранения в TXT. Отчёт не отправляется автоматически.",
+                "Times, versions and error codes stay on this PC. Reports exclude chat text and files. Select sections to save as TXT. Nothing is sent automatically.")
+        });
+        var choices = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var events = Choice(L.Pick("События приложения", "App events"));
+        var crashes = Choice(L.Pick("Сбои приложения", "App crashes"));
+        body.Children.Add(choices);
+        var actions = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
+        body.Children.Add(actions);
+        var reports = AddButton(L.Pick("Отчёты", "Reports"), "Soft");
+        reports.ToolTip = L.Pick("Открыть папку отчётов", "Open reports folder");
+        reports.Click += (_, _) => OpenFolder(false);
+        var failures = AddButton(L.Pick("Сбои", "Crashes"), "Soft");
+        failures.ToolTip = L.Pick("Открыть папку сбоев", "Open crash folder");
+        failures.Click += (_, _) => OpenFolder(true);
+        var save = AddButton(L.Pick("Сохранить отчёт…", "Save report…"), null);
+        events.Click += (_, _) => save.IsEnabled = events.IsChecked == true || crashes.IsChecked == true;
+        crashes.Click += (_, _) => save.IsEnabled = events.IsChecked == true || crashes.IsChecked == true;
+        save.Click += (_, _) =>
+        {
+            feedback.Text = "";
+            try
+            {
+                var dialog = new SaveFileDialog
+                {
+                    Title = L.Pick("Сохранить отчёт", "Save report"),
+                    Filter = L.Pick("Текстовый файл (*.txt)|*.txt", "Text file (*.txt)|*.txt"),
+                    FileName = $"SharedGPT-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+                    DefaultExt = ".txt", OverwritePrompt = true
+                };
+                if (dialog.ShowDialog(this) != true) return;
+                LocalReports.Save(dialog.FileName, events.IsChecked == true, crashes.IsChecked == true);
+                feedback.Text = L.Pick("Отчёт сохранён. Перед отправкой проверьте его содержимое.",
+                    "Report saved. Review the file before sharing it.");
+            }
+            catch (Exception)
+            {
+                feedback.Text = L.Pick("Не удалось сохранить TXT. Проверьте папку и место на диске.",
+                    "Could not save the TXT file. Check the folder and free disk space.");
+            }
+        };
+
+        CheckBox Choice(string label)
+        {
+            var box = new CheckBox
+            {
+                Content = label, Foreground = Paint("Ink"), Margin = new Thickness(0, 0, 16, 5),
+                IsChecked = true, VerticalContentAlignment = VerticalAlignment.Center
+            };
+            choices.Children.Add(box);
+            return box;
+        }
+
+        Button AddButton(string label, string? style)
+        {
+            var button = new Button
+            {
+                Content = label, Margin = new Thickness(0, 5, 6, 0), Padding = new Thickness(10, 5, 10, 5)
+            };
+            if (style != null) button.Style = (Style)FindResource(style);
+            actions.Children.Add(button);
+            return button;
+        }
+
+        void OpenFolder(bool crash)
+        {
+            feedback.Text = "";
+            try
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    LocalReports.Folder(crash)) { UseShellExecute = true });
+            }
+            catch (Exception)
+            {
+                feedback.Text = L.Pick("Не удалось открыть папку. Проверьте права доступа.",
+                    "Could not open the folder. Check your permissions.");
+            }
+        }
     }
 
     private static TextBlock Heading(string text) => new()
@@ -386,6 +474,7 @@ internal sealed class SettingsWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
+            LocalReports.Event("settings.save-failed");
             Edited.Theme = Committed.Theme;
             RefreshTheme();
             feedback.Text = L.Pick("Не удалось сохранить настройки. Возвращена прежняя тема.",

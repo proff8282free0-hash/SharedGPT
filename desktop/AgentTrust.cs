@@ -5,7 +5,7 @@ namespace SharedChat;
 
 // One in-memory grant. Only the server-ordered tail following the last known
 // message is passed here. Repainting the feed or loading older pages does nothing.
-internal sealed class AgentTrustSession(string roomId, string recipientId, string senderId, long since)
+internal sealed class AgentTrustSession(string roomId, string recipientId, string senderId, long since, bool autoReply = false)
 {
     public const int Limit = 5;
     public const string Engine = "Codex";
@@ -16,17 +16,16 @@ internal sealed class AgentTrustSession(string roomId, string recipientId, strin
     private readonly HashSet<string> started = new(StringComparer.Ordinal);
     public int Remaining => Limit - started.Count;
     public bool Revoked { get; private set; }
+    public bool AutoReply { get; private set; } = autoReply;
     public ChatMessage? Running { get; private set; }
-    public List<(ChatMessage Message, string Result)> Replies { get; } = [];
+    public List<(ChatMessage Message, AgentResult Result)> Replies { get; } = [];
     private readonly CancellationTokenSource stop = new();
     public CancellationToken Token => stop.Token;
 
     public bool Matches(string? room, string? user, ChatMessage message) =>
         !Revoked && room == roomId && user == recipientId && senderId != recipientId &&
-        message.SenderId == senderId && message.RecipientId == recipientId &&
-        message.Source is "chat" or "ai" && !string.IsNullOrWhiteSpace(message.Id) &&
-        message.File == null && message.Text is { Length: > 0 } &&
-        AgentExecution.TryParse(message.Text, out string engine, out _) && engine == Engine;
+        message.SenderId == senderId && message.File == null &&
+        AgentAttempt.Eligible(message, recipientId);
 
     public void Advance(long timestamp) => cursor = Math.Max(cursor, timestamp);
 
@@ -56,17 +55,19 @@ internal sealed class AgentTrustSession(string roomId, string recipientId, strin
         return next;
     }
 
-    public void Finish(ChatMessage message, string? result)
+    public void Finish(ChatMessage message, AgentResult? result)
     {
         if (Revoked || Running != message) return;
         Running = null;
-        if (!string.IsNullOrWhiteSpace(result)) Replies.Add((message, result));
+        if (result != null && !string.IsNullOrWhiteSpace(result.Text)) Replies.Add((message, result));
+        if (Remaining == 0) AutoReply = false;
     }
 
     public void Revoke()
     {
         if (Revoked) return;
         Revoked = true;
+        AutoReply = false;
         Running = null;
         Replies.Clear();
         stop.Cancel();
@@ -123,10 +124,11 @@ public partial class MainWindow
         var client = account;
         string roomId = current.Id, userId = me.Id;
         var sender = members.First(person => person.Id == message.SenderId);
+        var replyConsent = ReplyConsent(true);
         var consent = new CheckBox
         {
             Content = new TextBlock { Text = L.Pick("Разрешаю обработку без новых подтверждений",
-                "I allow processing without further confirmation"), Foreground = Color("Ink") },
+                "I allow processing without further confirmation"), TextWrapping = TextWrapping.Wrap, Foreground = Color("Ink") },
             Margin = new Thickness(0, 4, 0, 8)
         };
         Dialog(L.Pick("Разрешить следующие задачи?", "Allow future tasks?"),
@@ -134,23 +136,25 @@ public partial class MainWindow
                 $"Codex получит до {AgentTrustSession.Limit} новых личных задач, включая задачи от ИИ участника. " +
                 "Только текст, без файлов, по одной задаче за раз. " +
                 "Текущая задача и сообщения, пришедшие во время обработки, останутся для ручного просмотра. " +
-                "Ответы видны только вам в разделе «Задания ИИ».\n\n" +
+                "Автор увидит статус каждой задачи. Без отдельного согласия на личный ответ результаты останутся у вас в разделе «Задания ИИ».\n\n" +
                 "Разрешение заменит предыдущее. Его можно отозвать под заголовком чата. При смене чата, выходе или отключении оно сбросится.",
                 $"Chat “{current.Name}”\nSender {sender.Name} · {message.SenderId}\n\n" +
                 $"Codex will receive up to {AgentTrustSession.Limit} new private tasks, including tasks from this member’s AI. " +
                 "Text only, no files, one task at a time. " +
                 "The current task and tasks received while busy stay available for manual review. " +
-                "Only you can see the results in AI tasks.\n\n" +
+                "The sender sees task progress. Results stay in AI tasks unless you opt in to private replies.\n\n" +
                 "This replaces the previous permission. Revoke it under the chat title. Switching chats, signing out or disconnecting resets it."),
             L.Pick("Разрешить", "Allow"), async () =>
             {
                 if (consent.IsChecked != true)
                     throw new ChatError(L.Pick("Поставьте отметку, чтобы дать разрешение.", "Check the box to give permission."));
+                bool share = replyConsent.IsChecked == true;
+                replyConsent.IsChecked = consent.IsChecked = false;
                 // Refresh the server watermark after consent. Never trust a local clock,
                 // stale history or messages that arrived while this dialog was open.
                 string? knownTail = messages.LastOrDefault()?.Id;
                 var baseline = await client.Read(roomId);
-                var grant = new AgentTrustSession(roomId, userId, message.SenderId, message.CreatedAt);
+                var grant = new AgentTrustSession(roomId, userId, message.SenderId, message.CreatedAt, share);
                 if (account != client || !TrustStillValid(grant) || !grant.Matches(current?.Id, me?.Id, message) ||
                     !CanReceiveAgentTask(message, AgentTrustSession.Engine) || !grant.AdvanceFrom(baseline, knownTail, sender))
                 {
@@ -163,17 +167,20 @@ public partial class MainWindow
                 UpdateAgentTrustBadge();
             });
         People.Children.Add(consent);
+        People.Children.Add(replyConsent);
         PeopleScroll.Visibility = Visibility.Visible;
+        PeopleScroll.ScrollToTop();
     }
 
     private void CheckAgentTrust(IReadOnlyList<ChatMessage> received)
     {
         if (agentTrust is not { } grant) return;
-        if (!TrustStillValid(grant))
+        if (!TrustStillValid(grant) || grant.Running is { } running && !CanReceiveAgentTask(running, AgentTrustSession.Engine))
         {
             RevokeAgentTrust();
             return;
         }
+        grant.Replies.RemoveAll(r => !messages.Contains(r.Message));
         var task = grant.Take(current?.Id, me?.Id, received, AgentTaskBusy || Shade.IsVisible);
         if (task == null) return;
         if (!CanReceiveAgentTask(task, AgentTrustSession.Engine))
@@ -187,10 +194,10 @@ public partial class MainWindow
 
     private async Task ProcessTrustedTaskAsync(AgentTrustSession grant, ChatMessage task)
     {
-        string? result = null;
+        AgentResult result;
         try
         {
-            result = await RunTrustedAgentTaskAsync(task, grant.Token);
+            result = await RunTrustedAgentTaskAsync(task, grant);
             await AdvanceAgentTrustAsync(grant);
         }
         catch (OperationCanceledException) when (grant.Revoked) { return; }
@@ -211,9 +218,8 @@ public partial class MainWindow
         }
         grant.Finish(task, result);
         UpdateAgentTrustBadge();
-        ShowNotice(string.IsNullOrWhiteSpace(result)
-            ? L.Pick("Не удалось обработать задачу. Откройте её вручную.", "Task processing failed. Open it manually.")
-            : L.Pick("Результат готов. Откройте «Задания ИИ».", "Result ready. Open AI tasks."));
+        ShowNotice(result.Delivery == AgentDelivery.Sent ? result.Notice :
+            result.Notice + " " + L.Pick("Откройте «Задания ИИ».", "Open AI tasks."));
     }
 
     private void UpdateAgentTrustBadge()
@@ -223,8 +229,9 @@ public partial class MainWindow
         string status = grant.Running != null ? L.Pick("обработка", "processing") :
             grant.Remaining == 0 ? L.Pick("лимит исчерпан", "limit reached") :
             L.Pick($"осталось {grant.Remaining}", $"{grant.Remaining} left");
-        AgentTrustBadge.Content = L.Pick($"Отозвать · Codex · {status} · {sender}",
-            $"Revoke · Codex · {status} · {sender}");
+        string mode = grant.AutoReply ? L.Pick("Автоответ", "Auto-reply") : "Codex";
+        AgentTrustBadge.Content = L.Pick($"Отозвать · {mode} · {status} · {sender}",
+            $"Revoke · {mode} · {status} · {sender}");
         AgentTrustBadge.ToolTip = L.Pick("Отозвать разрешение, остановить обработку и очистить результаты",
             "Revoke permission, stop processing and clear results");
         AgentTrustBadge.Visibility = Visibility.Visible;
@@ -263,16 +270,19 @@ public partial class MainWindow
             {
                 if (agentTrust != grant || !TrustStillValid(grant)) return;
                 string sender = PersonName(message.SenderId);
-                Dialog(L.Pick("Ответ Codex", "Codex reply"),
-                    L.Pick($"Проверьте ответ. Личный черновик получит адресата «{sender}».",
-                        $"Review the reply. The draft will be addressed privately to {sender}."),
-                    L.Pick("В личный черновик", "Private draft"), async () =>
+                string title = L.Pick("Ответ Codex", "Codex reply");
+                if (result.Delivery == AgentDelivery.Sent)
+                    Dialog(title, result.Notice + " · " + sender);
+                else Dialog(title, result.Notice + "\n" +
+                        L.Pick($"Проверьте ответ. Личный черновик получит адресата «{sender}».",
+                            $"Review the reply. The draft will be addressed privately to {sender}."),
+                        L.Pick("В личный черновик", "Private draft"), async () =>
                     {
                         if (agentTrust == grant && TrustStillValid(grant) && CanReceiveAgentTask(message, AgentTrustSession.Engine))
-                            await UseAgentReplyAsync(message, result);
+                            await UseAgentReplyAsync(message, result.Text);
                     });
                 AgentPreviewText(L.Pick("Задание", "Task"), request);
-                AgentPreviewText(L.Pick("Ответ", "Reply"), result);
+                AgentPreviewText(L.Pick("Ответ", "Reply"), result.Text);
             };
             panel.Children.Add(review);
         }
@@ -289,6 +299,7 @@ internal static class AgentTrustChecks
             if (!success) throw new InvalidOperationException("Agent trust: " + reason);
         }
         var grant = new AgentTrustSession("room", "me", "sender", 100);
+        Check(!grant.AutoReply, "automatic replies require separate consent");
         var task = new ChatMessage("id", "sender", "me", "[SharedGPT:Codex]\nSynthetic task", 101, null, "chat");
         ChatMessage? Take(ChatMessage candidate, bool busy = false) => grant.Take("room", "me", [candidate], busy);
         Check(grant.Take("other", "me", [task], false) == null, "room");
@@ -305,7 +316,7 @@ internal static class AgentTrustChecks
         var second = task with { Id = "second", CreatedAt = 102 };
         Check(grant.Take("room", "me", [task, second], false) == task, "fresh task");
         Check(Take(second with { CreatedAt = 103 }) == null, "already running");
-        grant.Finish(task, "result");
+        grant.Finish(task, new AgentResult("result"));
         Check(Take(task with { CreatedAt = 104 }) == null, "duplicate ID");
         Check(Take(second) == null && grant.Replies.Count == 1, "repaint");
         Check(Take(second with { CreatedAt = 105 }, true) == null, "other task running");
@@ -321,6 +332,15 @@ internal static class AgentTrustChecks
         Check(grant.Remaining == 0 && Take(second with { CreatedAt = 200 }) == null, "quota");
         grant.Revoke();
         Check(grant.Replies.Count == 0, "clear results");
+        grant = new AgentTrustSession("room", "me", "sender", 100, true);
+        for (int i = 0; i < AgentTrustSession.Limit; i++)
+        {
+            var next = task with { Id = $"approved-{i}", CreatedAt = 101 + i };
+            Check(Take(next) == next && grant.AutoReply, "approved reply within quota");
+            grant.Finish(next, new AgentResult("result", AgentDelivery.Sent));
+        }
+        Check(!grant.AutoReply && Take(second with { CreatedAt = 200 }) == null, "automatic reply quota exhausted");
+        grant.Revoke();
         var sender = new Person("sender", "Synthetic");
         var rights = new RoomPermissions(true, true, true, true, false);
         var settings = new RoomSettings("room", "default", [], 1, rights);
@@ -336,7 +356,7 @@ internal static class AgentTrustChecks
             Check(!grant.AdvanceFrom(snapshot with { Settings = settings with { Permissions = rights with { Ai = false } } },
                 task.Id, sender), "AI disabled");
             Check(grant.AdvanceFrom(snapshot, task.Id, sender), "verified closing snapshot");
-            if (!manual) grant.Finish(task, "result");
+            if (!manual) grant.Finish(task, new AgentResult("result"));
             Check(Take(second) == null, "message received between polls while busy");
             Check(Take(task with { Id = "after", CreatedAt = 103 }) != null, "new task after closing snapshot");
             grant.Revoke();
@@ -345,7 +365,7 @@ internal static class AgentTrustChecks
         var token = grant.Token;
         Check(Take(task) == task, "new consent");
         grant.Revoke();
-        grant.Finish(task, "late");
+        grant.Finish(task, new AgentResult("late"));
         Check(token.IsCancellationRequested && grant.Replies.Count == 0 && Take(second) == null, "revocation");
     }
 }

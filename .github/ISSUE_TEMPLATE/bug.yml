@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        This report will be public. Omit real chat content, personal details, invitation codes, tokens and file paths.
-        Отчёт будет общедоступным. Уберите переписку, личные данные, коды, токены и пути к файлам.
+        This report will be public. Review any diagnostic report first. Omit real chat content, personal details, invitation codes, tokens and file paths.
+        Отчёт будет общедоступным. Перед отправкой проверьте отчёт диагностики. Уберите переписку, личные данные, коды, токены и пути к файлам.
   - type: dropdown
     id: component
     attributes:
@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: "App version, OS and language · Версия, ОС и язык"
-      placeholder: "1.7.0, Windows 11 x64, English"
+      placeholder: "1.7.1, Windows 11 x64, English"
     validations:
       required: true
   - type: textarea

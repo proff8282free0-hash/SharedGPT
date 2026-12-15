@@ -9,7 +9,7 @@ foreach ($file in 'App.xaml','app.ico','MainWindow.xaml','App.xaml.cs','Connecti
     'AutoUpdate.cs','ChatImages.cs','ImageChecks.cs','ComputerHelp.cs','MessageActions.cs',
     'PatchPackage.cs','PatchLauncher.cs','PatchClient.cs','PatchClientChecks.cs','PatchInstall.cs','PatchInstallChecks.cs',
     'Messages.cs','ChatClipboard.cs','Transfers.cs','Updates.cs','RoomApi.cs','RoomManagement.cs','Tutorial.cs',
-    'SettingsWindow.cs','Shortcuts.cs','ThemePalette.cs','AgentExecution.cs','AgentTasks.cs','AgentTrust.cs',
+    'SettingsWindow.cs','Shortcuts.cs','ThemePalette.cs','AgentExecution.cs','AgentTasks.cs','AgentTrust.cs','AgentReply.cs','TaskStatus.cs','LocalReports.cs',
     'VoiceWave.cs','VoiceWindow.cs','VoiceWhisper.cs','VoiceChecks.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file) -Force
 }

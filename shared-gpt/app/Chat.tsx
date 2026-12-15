@@ -6,6 +6,8 @@ import {checkTaskFile, messageLimit, sendRestriction, splitTask, taskHeader, tas
 import {ChatImage} from "./ChatImage";
 import {eligiblePng, visibleTo} from "./chatImages";
 import {editable, MessageEditor, type ChatMessage as Msg} from "./MessageEditor";
+import {applyOlderStates, olderTaskPage, personalCodex, withTaskStates, type TimelineMessage} from "./taskStatus";
+import {TaskProgress} from "./TaskProgress";
 import {useCallback,useEffect,useEffectEvent,useRef,useState, type ClipboardEvent, type ReactNode} from "react";
 import Image from "next/image";
 import {Pencil, Trash2} from "lucide-react";
@@ -15,18 +17,23 @@ import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Downl
 type User={id:string,name:string};
 type Room=User & {ownerId:string,isVault?:true,settings?:RoomSettings};
 type Doc={id:string,name:string,size:number};
-type History={members:User[],messages:Msg[],more:boolean,settings?:RoomSettings,changesVersion:number};
+type History={members:User[],messages:Msg[],more:boolean,settings?:RoomSettings,changesVersion:number,taskStates?:Record<string,string>};
 type Dialog="create"|"join"|"invite"|"people"|"device"|"ai"|"classic"|"confirm"|"assignment"|"manage"|"emoji"|"editMessage"|"deleteMessage"|"";
 type Props={signed:boolean,signIn:string,signOut:string,desktop:boolean,classic:boolean,join:string};
 
-async function api<T>(action:string,value:Record<string,unknown>={},viewer?:string,endpoint:"/api/chat"|"/api/messages"="/api/chat"):Promise<T>{
+async function api<T>(action:string,value:Record<string,unknown>={},viewer?:string,endpoint:"/api/chat"|"/api/messages"="/api/chat",signal?:AbortSignal):Promise<T>{
   const headers=new Headers({"Content-Type":"application/json"});
   if(viewer)headers.set("X-SharedGPT-Viewer",encodeURIComponent(viewer));
-  const r=await fetch(endpoint,{method:"POST",cache:"no-store",headers,body:JSON.stringify({action,...value}),signal:AbortSignal.timeout(30000)});
+  const timeout=AbortSignal.timeout(30000);
+  const r=await fetch(endpoint,{method:"POST",cache:"no-store",headers,body:JSON.stringify({action,...value}),
+    ...(signal?{mode:"same-origin",redirect:"error",signal:AbortSignal.any([signal,timeout])}:{signal:timeout})});
   if(r.status===401)throw Object.assign(new Error("Сеанс завершён. Обновите страницу для входа."),{status:401});
   const data=await r.json().catch(()=>({error:"Нет ответа сервера. Попробуйте ещё раз."})) as T & {error?:string};
   if(!r.ok||data.error)throw Object.assign(new Error(data.error||"Ошибка сервера"),{status:r.status});
   return data;
+}
+function delivered(roomId:string,messageId:string,viewer:string,signal:AbortSignal){
+  return api<{status:string}>("taskStatus",{roomId,messageId,status:"delivered"},viewer,"/api/messages",signal);
 }
 const rasterImage=/^image\/(png|jpeg|webp|gif|bmp|avif)$/i;
 function pastedImage(data:DataTransfer|null):File|string|undefined{
@@ -237,12 +244,13 @@ function err(e:unknown){return e instanceof Error && !/fetch|aborted|timed out|N
 export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props){
   const {t,size,day,format,locale}=useLanguage();
   const [me,setMe]=useState<User>(),[rooms,setRooms]=useState<Room[]>([]),[room,setRoom]=useState<Room>();
-  const [members,setMembers]=useState<User[]>([]),[msgs,setMsgs]=useState<Msg[]>([]),[more,setMore]=useState(false),[ready,setReady]=useState(false);
+  const [members,setMembers]=useState<User[]>([]),[msgs,setMsgs]=useState<TimelineMessage[]>([]),[more,setMore]=useState(false),[ready,setReady]=useState(false);
   const [dialog,setDialog]=useState<Dialog>(""),[value,setValue]=useState(""),[invitation,setInvitation]=useState<{code:string,expiresAt:number}>(),[pending,setPending]=useState<Room>();
   const [text,setText]=useState(""),[to,setTo]=useState(""),[file,setFile]=useState<File>(),[filter,setFilter]=useState("");
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[syncError,setSyncError]=useState(""),[copied,setCopied]=useState(false),[nav,setNav]=useState(false);
   const timeline=useRef<HTMLDivElement>(null),fileInput=useRef<HTMLInputElement>(null),box=useRef<HTMLTextAreaElement>(null);
-  const feed=useRef<Msg[]>([]);useEffect(()=>{feed.current=msgs},[msgs]);
+  const feed=useRef<TimelineMessage[]>([]);useEffect(()=>{feed.current=msgs},[msgs]);
+  const nextOlderCheck=useRef(0);
   const historyEpoch=useRef(0),changesVersion=useRef(0);
   const request=useRef(""),active=useRef(""),drafts=useRef(new Map<string,{text:string,to:string,file?:File,requestId:string}>());
   const controller=useRef<AbortController|null>(null), checkpoints=useRef(new Map<string,Checkpoint>());
@@ -342,6 +350,40 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     setError("Сеанс завершён. Обновите страницу для входа.");
   },[]);
   useEffect(()=>{
+    if(!rid||!viewer||!ready||dialog||nav)return;
+    let activeRead:AbortController|undefined;
+    function cancel(){activeRead?.abort()}
+    async function checkOlder(){
+      const now=performance.now();
+      if(activeRead||now<nextOlderCheck.current||active.current!==rid||!timeline.current||!viewer)return;
+      const plan=olderTaskPage(feed.current,timeline.current,viewer);
+      if(!plan)return;
+      const epoch=historyEpoch.current;
+      const read=new AbortController();
+      activeRead=read;nextOlderCheck.current=now+20000;
+      const timeout=window.setTimeout(()=>read.abort(),4000);
+      try{
+        const page=await api<History>("history",{roomId:rid,before:plan.before},viewer,"/api/chat",read.signal);
+        if(read.signal.aborted||active.current!==rid||historyEpoch.current!==epoch||
+           page.changesVersion!==changesVersion.current||!page.taskStates)return;
+        const updates=plan.changes(page.taskStates);
+        if(updates.size)setMsgs(old=>applyOlderStates(old,updates));
+      }catch{
+        // The regular history request handles session loss and connectivity.
+      }finally{window.clearTimeout(timeout);activeRead=undefined}
+    }
+    const timer=window.setInterval(checkOlder,4000);
+    window.addEventListener("blur",cancel);
+    window.addEventListener("pagehide",cancel);
+    document.addEventListener("visibilitychange",cancel);
+    return ()=>{
+      window.clearInterval(timer);cancel();
+      window.removeEventListener("blur",cancel);
+      window.removeEventListener("pagehide",cancel);
+      document.removeEventListener("visibilitychange",cancel);
+    };
+  },[rid,viewer,ready,dialog,nav]);
+  useEffect(()=>{
     if(!rid||!viewer)return;
     let cancelled=false,running=false,first=true;
     async function update(){
@@ -360,13 +402,14 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
           historyEpoch.current++;
           historyReplaced(h.messages);
         }
+        const incoming=h.taskStates?withTaskStates(h.messages,h.taskStates):h.messages;
         setMembers(h.members);setMsgs(old=>{
-          if(replaced||!old.length)return h.messages;
-          if(!h.messages.length)return old;
-          const i=old.findIndex(x=>x.id===h.messages[0].id);
-          if(i<0)return h.messages;
-          const added=old.slice(i+h.messages.length);
-          return [...old.slice(0,i),...h.messages,...added];
+          if(replaced||!old.length)return incoming;
+          if(!incoming.length)return old;
+          const i=old.findIndex(x=>x.id===incoming[0].id);
+          if(i<0)return incoming;
+          const added=old.slice(i+incoming.length);
+          return [...old.slice(0,i),...incoming,...added];
         });
         if(replaced||(h.messages.length&&!feed.current.some(x=>x.id===h.messages[0].id)))setMore(h.more);setReady(true);setSyncError("");first=false;
         if(scroll)requestAnimationFrame(()=>{if(el)el.scrollTop=el.scrollHeight});
@@ -550,7 +593,8 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
             window.dispatchEvent(new CustomEvent("shared-gpt-sent",{detail:{roomId:rid}}));
             return;
           }
-          setMsgs(old=>[...page.messages,...old]);setMore(page.more);requestAnimationFrame(()=>{el.scrollTop+=el.scrollHeight-h})
+          const incoming=page.taskStates?withTaskStates(page.messages,page.taskStates):page.messages;
+          setMsgs(old=>[...incoming,...old]);setMore(page.more);requestAnimationFrame(()=>{el.scrollTop+=el.scrollHeight-h})
        })}>{t("Показать предыдущие")}</button>}
        {!msgs.length&&(room.isVault?<div className="empty"><span className="bigIcon"><FolderLock/></span>
        <h2>{ready?t("Добавьте файл для ИИ"):t("Загружаем файлы…")}</h2>
@@ -578,7 +622,10 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
                onClick={()=>{open("deleteMessage");setValue(m.id)}}><Trash2/></button>
            </div>}
           </div>
-          {m.text&&<div className="body">{task?.body||m.text}</div>}
+          {!room.isVault&&task&&personalCodex(m)?
+            <TaskProgress viewer={me.id} roomId={room.id} messageId={m.id} body={task.body} state={m.taskState}
+              confirm={m.recipientId===me.id&&ready&&!nav&&!dialog} delivered={delivered} expire={expireSession}/>:
+            m.text&&<div className="body">{task?.body||m.text}</div>}
           {task?.model==="Help"&&!mine&&<small className="help-note">{t("Эту заявку можно подтвердить только в приложении для Windows.")}</small>}
           {!room.isVault&&m.file&&eligiblePng(m.file)&&<ChatImage key={JSON.stringify([me.id,room.id,m.file.id])}
             file={m.file} viewer={me.id} expire={expireSession}/>}

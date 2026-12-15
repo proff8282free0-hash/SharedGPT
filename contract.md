@@ -1,4 +1,4 @@
-# SharedGPT 1.4 - API and clients
+# SharedGPT API and clients
 Site https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site . UTF-8 POST /api/chat Content-Type application/json, {action,...} returns JSON as below, errors HTTP 4xx/5xx {error:string} in Russian. Same-origin web uses ChatGPT identity. Native app uses Authorization: Bearer <token>. No cookies for desktop, user opens origin/?desktop=1 via default browser, signs into ChatGPT on site then explicitly clicks "Получить код" and copies one-time code to program. All IDs opaque strings. All timestamps epoch ms. No e-mail displayed. 
 Person={id,name}. Room={id,name,ownerId,isVault?:boolean}. Attachment={id,name,size}. Message={id,senderId,recipientId:string|null,text,createdAt:number,file:Attachment|null,source:'chat'|'ai'}. 
 - issueCode (web authenticated only) => {code} 10 characters uppercase, 3 min.
@@ -6,10 +6,10 @@ Person={id,name}. Room={id,name,ownerId,isVault?:boolean}. Attachment={id,name,s
 - vault => {room:Room} opens the unique private file room for the current member. No invitations or other members.
 - home => {me:Person,rooms:Room[]}
 - create {name} => {room:Room} (max 64)
-- inviteCode {roomId} => {code,expiresAt} owner only, rotates the single invitation, 16 symbols of ABCDEFGHJKLMNPQRSTUVWXYZ23456789 in four groups, 7 days, hash only at rest.
-- invite {roomId} => {url:string} new random /?join=<token> valid 7 days, owner only, replaces previous. revoke {roomId} => {ok:true}
+- inviteCode {roomId} => {code,expiresAt} requires invite permission, rotates the single invitation, 16 symbols of ABCDEFGHJKLMNPQRSTUVWXYZ23456789 in four groups, 7 days, hash only at rest.
+- invite {roomId} => {url:string} new random /?join=<token> valid 7 days, requires invite permission, replaces previous. revoke {roomId} => {ok:true} owner only.
 - preview {token} => {room:Room} minimal info before joining. The same token field accepts a 16-character room code with optional whitespace, casing or hyphens, or the original 64-character URL token. join {token} => {room:Room} idempotent.
-- history {roomId,before?:string} => {members:Person[],messages:Message[],more:boolean} latest 50 visible ordered oldest first, before message id for older messages. Poll every 4s if active.
+- history {roomId,before?:string} => {members:Person[],messages:Message[],more:boolean,changesVersion:number,taskStates:Record<string,string>} latest 50 visible ordered oldest first, before message id for older messages. Poll every 4s if active.
 - send {roomId,recipientId?:string|null,text:string,file?:{name:string,data:string} | null,requestId:string} => {message:Message}. Base64 standard, max one 5 MiB inline file, text max 12000 chars, at least one of text/file. requestId UUID per send, idempotent. absent recipient means room, otherwise private to one member. 
 - download {fileId} => {name:string,data:string} authorized only as for message, base64.
 - Web UI: /?join=TOKEN and /?desktop=1. Desktop and web default to room codes, old links supported. /?classic=1 for personal plugin linking. 
@@ -39,3 +39,26 @@ Six MCP tools are shared by the service, Classic relay, site tools and local Cod
 - “Send this file to John” uses the selected attachment or a unique recognized download card in the previous answer. “Send John file report.pdf” can also identify one private AI Files item if no attachment or cards are present. Reject paths, ambiguous items or mismatching names. A recognized Classic file uses the verified Windows Save As dialog and a temporary copy. Stored files use their attachment IDs. The 4 GiB transfer contract remains in effect.
 - A successful send requires a server receipt for the expected recipient. The model's natural-language reply is independent. Manual one-shot delivery remains available with the commands option off. Closing the panel stops monitoring.
 - Windows and the site have separate saved language preferences. English and Russian display strings do not alter IDs, stored messages, filenames, account permissions, room membership or tool argument names.
+
+## Private Codex tasks (1.7.1)
+
+A task is a private message to another room member. Its first line is exactly `[SharedGPT:Codex]` (case-insensitive), followed by LF or CRLF and nonblank task text. Classic and PC help use separate flows. Only the original recipient can post receipts or submit an automatic reply. An optional `X-SharedGPT-Viewer` header must match the URL-encoded current member ID.
+
+In `history` and both `read_messages` tools, only visible, unedited private Codex tasks include `taskStatus` on the message itself. Its value is `sent` until a status is recorded, then the current state. Other messages and `send` responses omit this field. Neither history nor the tools expose `attemptId`.
+
+The `history` response also includes `taskStates`, a sparse map keyed by visible message IDs on the current page. Tasks still at `sent` have no entry in this map. Status changes leave message revisions unchanged. A `delivered` receipt means the active client received the task. It does not confirm that anyone read it.
+
+Send UTF-8 JSON to `POST /api/messages`. Include `roomId` and the original `messageId` with every action.
+
+| Action | Additional fields | Result |
+| --- | --- | --- |
+| `taskStatus` | `status: "delivered"` without an attempt ID | `{status}` with the current state. Repeating delivery cannot move it backwards. |
+| `taskStatus` | `status: "accepted"` and a fresh UUID in `attemptId` | Starts a new attempt. Returns `{status}`. |
+| `taskStatus` | `status` of `running`, `completed` or `failed` and the current `attemptId` | Returns `{status}`. A completed answer stays local. |
+| `taskReply` | Current `attemptId` and `text` | From `running` only. Returns `{message, status: "replied"}`. |
+
+An accepted attempt can enter `running` or `failed`. A running attempt can finish locally, fail or submit a private reply. A new attempt can replace a failed one or an accepted or running one after five minutes without a transition. A superseded attempt cannot post results. Treat `completed` and `replied` as final. On a state conflict, refresh the room history.
+
+A reply begins with `Ответ Codex\n` or `Codex reply\n`, followed by nonblank text, at most 12,000 UTF-16 code units including the prefix. The reply cannot contain a `[SharedGPT:` marker. The server derives the only recipient from the original sender, sets `source` to `ai` and records the reply and final state together. Repeating an identical valid submission cannot create a duplicate.
+
+The Windows client requires explicit permission to share replies without review. One-time consent and consent for up to five future private text tasks from a chosen member in the current room are separate and off by default. Never send local diagnostics as a task reply. If delivery is unconfirmed, check history before sending manually.

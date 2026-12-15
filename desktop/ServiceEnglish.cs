@@ -28,6 +28,7 @@ internal static class ServiceEnglish
         "Хранилище файлов недоступно." => "File storage is unavailable.",
         "Сообщение недоступно." => "This message is unavailable.",
         "Сообщение изменилось. Обновите переписку." => "The message has changed. Refresh the conversation.",
+        "Состояние задания изменилось. Обновите переписку." => "The task status has changed. Refresh the conversation.",
         "Нельзя редактировать задания или превращать в них сообщения." =>
             "You can’t edit tasks or turn messages into tasks.",
         "Выберите получателя." => "Choose a recipient.",

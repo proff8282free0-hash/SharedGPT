@@ -1,6 +1,6 @@
 import { boundedBody, identity } from "../authenticated";
 import { checkViewer } from "../checkViewer";
-import { ApiError, changeMessage } from "../../../lib/chat";
+import { ApiError, changeMessage, changeTask } from "../../../lib/chat";
 
 const headers = {
   "Cache-Control": "private, no-store",
@@ -22,6 +22,9 @@ async function post(request: Request) {
   } catch {
     throw new ApiError(400, "Неверный формат JSON.");
   }
+  if (input && typeof input === "object" && "action" in input &&
+      (input.action === "taskStatus" || input.action === "taskReply"))
+    return changeTask(me, input);
   return changeMessage(me, input);
 }
 

@@ -234,7 +234,10 @@ for (const [message, text, source] of [[helpTicket, help, "ai"], [humanTask, tas
   assert.equal(message.source, source);
   assert.equal(message.text, text);
 }
-assert.deepEqual(await history(carol), [group, direct, manual, humanTask, appTask, mcpTask, helpTicket]);
+const visibleTasks = [group, direct, manual, { ...humanTask, taskStatus: "sent" }, appTask,
+  { ...mcpTask, taskStatus: "sent" }, helpTicket];
+assert.deepEqual(await history(carol), visibleTasks);
+assert.deepEqual((await tool(carol, "read_messages", ref)).messages, visibleTasks);
 assert.deepEqual((await tool(owner, "read_messages", ref)).messages, [group]);
 await chat(owner, "history", { ...ref, before: mcpTask.id }, 404);
 await chat(outsider, "history", ref, 403);
@@ -264,7 +267,7 @@ for (const uploadId of [pending, ready]) {
   assert.ok((await json(app, "/api/files", { action: "abort", uploadId })).ok);
 }
 await tool(bob, "transfer_file", { action: "abort", uploadId: viaAI });
-assert.deepEqual(await history(carol), [group, direct, manual, humanTask, appTask, mcpTask, helpTicket]);
+assert.deepEqual(await history(carol), visibleTasks);
 assert.deepEqual(await chat(app, "download", original), file);
 await change({ overrides: [override(meB.id, { files: true })] });
 await checkMember(app, defaults);

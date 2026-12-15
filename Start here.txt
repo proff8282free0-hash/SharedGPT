@@ -1,4 +1,4 @@
-Shared GPT Chat  •  Windows x64  •  Version 1.7.0
+Shared GPT Chat  •  Windows x64  •  Version 1.7.1
 
 GET STARTED
 
@@ -15,23 +15,24 @@ Only share the 16-character invitation code. Anyone who signs in with it can joi
 
 VERSION AND UPDATES
 
-• From 1.5.0, 1.5.1 or 1.6.0, finish any transfers and select “Updates” or “Update to 1.7.0”. Choose “Update” and follow the setup wizard.
-• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.7.0-x64.exe.
+• From an installed 1.7.0 copy, open “Settings → Updates”, choose “Apply on exit” for 1.7.1 and wait until the files are ready. Finish signing in and let tasks and transfers complete, send or clear drafts and close the main window. The app updates without a wizard, then restarts and shows what changed.
+• From 1.5.0, 1.5.1 or 1.6.0, finish any transfers and select “Updates” or “Update to 1.7.1”. Choose “Update” and follow the setup wizard.
+• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.7.1-x64.exe.
 • Sign in with the same ChatGPT account to access your chats. If Codex uses the ZIP copy, keep that folder until you move the connection. See “Connect Codex” below.
 
-In the installed 1.7.0 app, open “Settings → Updates” to see your version, release notes and newer stable releases on GitHub. For the next release, choose how to update.
+For future releases, open “Settings → Updates” to see your version, release notes and available updates on GitHub.
 
 • One time. Select “Apply on exit” to prepare this release even if automatic checks are off.
 • Automatically. Enable “Check at startup and every 6 hours” and “Update app files on exit”.
 • “Later” cancels a one-time update and defers automatic updates until the next launch.
 
-Wait for the files to be ready. Finish signing in, let transfers and tasks finish, send or clear drafts and close the main window. The app adds or replaces files in the installation folder without running a wizard. After a successful update, it restarts automatically and shows what changed. If no compatible package is available or verification fails, the app defers the update without downloading the installer.
+The app adds or replaces files in the installation folder on a normal exit. If the package is unavailable or verification fails, the app defers the update without downloading the installer.
 
 The app verifies the update manifest signature and file hashes. You do not need to download or open the JSON files or the ZIP of changes yourself.
 
 “Update” also runs the installer if you launched the ZIP copy. To stay portable, download the new ZIP manually, close the app and Codex, and replace all eight files in the original folder.
 
-Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.7.0 lack Windows publisher signatures. Windows may show a warning when you run them.
+Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.7.1 lack Windows publisher signatures. Windows may show a warning when you run them.
 
 TUTORIAL AND SETTINGS
 
@@ -52,7 +53,7 @@ In the header of your own message, select “… → Edit” or “Edit caption�
 
 To remove a message, choose “… → Delete… → Delete” or use the trash icon on the web and confirm. The message disappears for everyone who could see it. Downloaded and forwarded copies remain, and tasks already running continue. You can delete your AI tasks and PC help requests. Editing them is unavailable.
 
-Select a PNG thumbnail in chat to open it. On Windows, choose “100%” or “Fit”. On the web, choose “Actual size” or “Fit to window”. Press Esc or select × to close. The viewer supports static PNGs up to 32 MiB and 24 million pixels, with a maximum of 16,384 pixels per side. You can download other images as files.
+Select a PNG thumbnail in chat. Choose “100%” on Windows or “Actual size” on the web. If the image is larger than the window, hold the left mouse button and drag the image or use the arrow keys. Select “Fit” on Windows or “Fit to window” on the web to see the whole image. Press Esc or select × to close. The viewer supports static PNGs up to 32 MiB and 24 million pixels, with a maximum of 16,384 pixels per side. You can download other images as files.
 
 VOICE MESSAGES
 
@@ -69,11 +70,24 @@ ASK ANOTHER MEMBER’S AI
 
 • “Run in Codex” starts your installed Codex with restrictions. The cloud model receives the task and attachment text. This uses your quota. You must be signed in to a compatible version of Codex. If the restricted mode check fails, the task will not run.
 • “Copy and open Classic” pauses panel commands. Start a new Classic chat, paste with Ctrl+V, review the request and submit it yourself. Copy the answer into “Classic reply” in Shared GPT Chat.
-• Choose “Private draft”, review the answer and check the original sender before selecting “Send”. The app never sends task results automatically.
+• To send manually, select “Private draft”, check the answer and original sender, then choose “Send”.
 
 By default, you approve each task. A Codex task without a file also offers “Allow future tasks…”. Only grant this to someone you trust. Once you confirm separately, up to five new private text tasks from this member, including tasks from their AI, can run without further approval. A new grant replaces the previous one. Codex handles one task at a time with no queue. Review the current task, attachments and skipped tasks manually.
 
-Open “AI tasks” to see the results. Choose “Revoke” below the chat title to stop processing and clear these results. Revoking permission cannot recall data already sent to the cloud. Switching chats, signing out, disconnecting or losing the connection also resets the permission.
+Open “AI tasks” to see local results. Choose “Revoke” below the chat title to stop processing and clear these results. Revoking permission cannot recall data already sent to the cloud. Switching chats, signing out, disconnecting or losing the connection also resets the permission.
+
+CODEX TASK STATUS AND REPLIES
+
+The sender and recipient can see the status of a private Codex task on Windows and the web. A task shows “Sent” until delivery is confirmed. “Delivered” means the recipient’s active app received it. There is no read receipt. Next come “Accepted” and “Running”, followed by “Completed” (the answer stayed on the recipient’s PC), “Replied” (the answer was sent privately to the sender) or “Failed”. Classic and PC help do not use these statuses.
+
+Sending replies without review is off by default. The recipient can opt in on Windows. Approval to process the task is still required.
+
+• One task. In “Review task · Codex”, select “Send the reply privately to the sender without review” before “Run in Codex”. Only the original sender receives the full answer.
+• Future tasks. In “Allow future tasks…”, separately select “Send replies to the sender without review for up to 5 future tasks”, then “Allow”. This applies only to new private text tasks without files from the chosen member in the current room. One-time consent does not carry over.
+
+Revoking permission leaves sent replies in the chat. If delivery is unconfirmed, check the chat history before sending manually. The app does not automatically retry the reply.
+
+The updated app recognizes a standard Codex warning before a task starts and can still display a valid completed reply.
 
 PC HELP
 
@@ -126,6 +140,12 @@ SEND A SCREENSHOT ON WINDOWS
 3. Check the preview, add an optional caption and select the recipient. The default sends to everyone in the chat. To remove the attachment, select × “Remove screenshot”. Select “Send” or use your send shortcut.
 
 You can paste directly from the clipboard without saving the screenshot first. For a large image, save it to a file and attach it with the paperclip.
+
+WINDOWS DIAGNOSTICS
+
+In “Settings → Diagnostics”, select “Reports” or “Crashes” to open the local folders %LOCALAPPDATA%\SharedGPTChat\Reports and %LOCALAPPDATA%\SharedGPTChat\Crashes. To export, choose “App events”, “App crashes” or both, then select “Save report…”.
+
+The text file can include UTC timestamps, the version, event codes and anonymized error details. Reports are never sent automatically. Review the file before sharing it. A forced shutdown or disk failure can leave no record.
 
 FILES AND PRIVACY
 

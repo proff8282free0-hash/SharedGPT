@@ -6,7 +6,7 @@
 
 1. Увеличьте версию `x.y.z` в [SharedChat.csproj](../desktop/SharedChat.csproj). Обновите `CurrentNotes` в [UpdateUi.cs](../desktop/UpdateUi.cs) на двух языках, инструкции ZIP, ссылки и описание релиза. Если модуль Codex изменился, укажите SHA-256 окончательной копии в `BridgeHash` в [Connections.cs](../desktop/Connections.cs) до сборки клиента. Проверьте перенос старого модуля с разрешённым хешем и подтверждение владельца.
 2. Соберите полный ZIP из восьми файлов и установщик той же версии в новой папке. Проверьте чистую установку, переход с прежней версии, повторную установку и удаление. Зафиксируйте SHA-256 итоговых ZIP и установщика.
-3. Подготовьте архив изменений [Build-Patch.py](Build-Patch.py) из окончательного ZIP и проверенных полных ZIP предыдущих выпусков. Укажите по одной паре `--base ZIP SHA256` для каждой поддерживаемой базы, от 1 до 16. Для 1.7.0 в примере три базы. Установленные клиенты 1.5.0, 1.5.1 и 1.6.0 пока используют мастер. Пофайловое обновление следующих выпусков доступно с 1.7.0.
+3. Подготовьте архив изменений [Build-Patch.py](Build-Patch.py) из окончательного ZIP 1.7.1 и проверенного полного ZIP 1.7.0. Для этого выпуска используется единственная база 1.7.0. Укажите её архив и проверенный SHA-256 в одной паре `--base ZIP SHA256`. Установленная 1.7.0 применяет обновление при выходе. Клиенты 1.5.0, 1.5.1 и 1.6.0 используют мастер.
 4. На изолированных копиях проверьте результат для каждой базы по восьми файлам целевого ZIP, отказ при изменённых файлах и откат при ошибке. Зафиксируйте SHA-256 архива изменений. Подпишите оба манифеста командами ниже из профиля Windows владельца. Сверьте обе подписи, выбор пакета клиентом, разовое и автоматическое применение при выходе, перезапуск и список изменений. Манифесты не заменяют Authenticode.
 5. Сформируйте `SHA256SUMS.txt` по пяти окончательным файлам. Привяжите тег `vX.Y.Z` к проверенному коммиту. Загрузите шесть файлов в выпуск GitHub, сверьте хеши и опубликуйте стабильный выпуск как **Latest**. Проверьте загрузку с предыдущего клиента и отсутствие предложения обновиться на той же версии. Не заменяйте опубликованные файлы.
 6. Храните профиль Windows и защищённый DPAPI ключ отдельно от исходников и файлов выпуска. Оба сценария сверяют ключ с открытым ключом программы. При потере ключа потребуется ручная установка версии с новым открытым ключом.
@@ -15,7 +15,7 @@
 
 1. Bump `x.y.z` in [SharedChat.csproj](../desktop/SharedChat.csproj). Update both languages in `CurrentNotes` in [UpdateUi.cs](../desktop/UpdateUi.cs), the ZIP guides, download links and release notes. If the Codex module changed, set `BridgeHash` in [Connections.cs](../desktop/Connections.cs) to its final SHA-256 before building the app. Check moving an approved previous module with owner confirmation.
 2. Build the full eight-file ZIP and matching installer in a fresh directory. Test clean installation, upgrade, reinstall and removal. Record the final ZIP and installer digests.
-3. Use [Build-Patch.py](Build-Patch.py) with the final ZIP and verified full ZIPs from supported releases. Pass one `--base ZIP SHA256` pair for each baseline, from 1 to 16. The 1.7.0 example includes three. Clients on 1.5.0, 1.5.1 or 1.6.0 still upgrade through the wizard. Installed clients starting at 1.7.0 can apply file updates for future releases.
+3. Use [Build-Patch.py](Build-Patch.py) with the final 1.7.1 ZIP and the verified full ZIP from 1.7.0. For this release, 1.7.0 is the only baseline. Supply its archive and approved digest as a single `--base ZIP SHA256` pair. Installed copies of 1.7.0 can update on exit. Clients on 1.5.0, 1.5.1 or 1.6.0 use the wizard.
 4. In isolated copies, compare the result for each baseline with all eight target ZIP entries. Test refusal on changed input and rollback on failure. Record the approved patch ZIP digest. Sign both manifests in the release owner’s Windows profile. Verify both signatures, package selection, one-time and automatic updates on exit, restart and release notes. Windows Authenticode signing is separate.
 5. Generate `SHA256SUMS.txt` from the five final assets. Tag the reviewed commit `vX.Y.Z`. Attach all six files to the GitHub release. Compare uploaded hashes and publish a stable release as **Latest**. Verify that an older client can download it and that the current version ignores it. Keep published files unchanged.
 6. Keep the Windows profile and DPAPI-protected signing key outside the repository and release assets. Both scripts check the key against the client’s public key. If the signing key is lost, users must install a new version manually to trust a replacement key.
@@ -28,11 +28,9 @@ Run from the repository root. Replace the example paths and use independently ve
 
 ```powershell
 python ./installer/Build-Patch.py `
-  --version 1.7.0 `
-  --target 'C:\Release\SharedGPT-Windows-x64.zip' '<approved 1.7.0 ZIP SHA-256>' `
-  --base 'C:\Old\1.5.0\SharedGPT-Windows-x64.zip' '<approved 1.5.0 ZIP SHA-256>' `
-  --base 'C:\Old\1.5.1\SharedGPT-Windows-x64.zip' '<approved 1.5.1 ZIP SHA-256>' `
-  --base 'C:\Old\1.6.0\SharedGPT-Windows-x64.zip' '<approved 1.6.0 ZIP SHA-256>' `
+  --version 1.7.1 `
+  --target 'C:\Release\SharedGPT-Windows-x64.zip' '<approved 1.7.1 ZIP SHA-256>' `
+  --base 'C:\Old\1.7.0\SharedGPT-Windows-x64.zip' '<approved 1.7.0 ZIP SHA-256>' `
   --out-dir 'C:\Release'
 ```
 
@@ -40,7 +38,7 @@ python ./installer/Build-Patch.py `
 
 ```powershell
 ./installer/New-ReleaseManifest.ps1 `
-  -Installer 'C:\Release\SharedGPT-Setup-1.7.0-x64.exe' `
+  -Installer 'C:\Release\SharedGPT-Setup-1.7.1-x64.exe' `
   -ExpectedSha256 '<approved installer SHA-256>' `
   -NotesRu (Get-Content 'C:\Notes\ru.txt' -Raw -Encoding utf8).Trim() `
   -NotesEn (Get-Content 'C:\Notes\en.txt' -Raw -Encoding utf8).Trim()

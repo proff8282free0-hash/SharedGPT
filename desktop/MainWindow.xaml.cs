@@ -76,6 +76,7 @@ public partial class MainWindow : Window
             }
         };
         timer.Tick += async (_, _) => await Poll();
+        Activated += (_, _) => ConfirmTaskDelivery();
         noticeTimer.Tick += HideNotice;
         Scroller.ScrollChanged += (_, _) =>
         {
@@ -261,6 +262,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        ClearTaskReceipts();
         ClearChatImages();
         closed = true;
         ResetAgentTasks();
@@ -290,11 +292,15 @@ public partial class MainWindow : Window
         try { await action(); }
         catch (ChatError ex)
         {
+            if (ex.Transient) LocalReports.Event("app.request-failed");
             if (ex.Expired) ResetAccount();
             ShowNotice(ex.Message);
         }
         catch (Exception ex)
         {
+            if (ex is HttpRequestException or TaskCanceledException or JsonException)
+                LocalReports.Event("app.request-failed");
+            else LocalReports.Event("app.error");
             ShowNotice(ex switch
             {
                 HttpRequestException or TaskCanceledException => L.Pick("Нет связи с сервером. Проверьте подключение и повторите попытку.",
@@ -402,6 +408,7 @@ public partial class MainWindow : Window
 
     private void ResetAccount()
     {
+        ClearTaskReceipts();
         ClearChatImages();
         changesVersion = 0;
         ResetAgentTasks();
@@ -493,6 +500,7 @@ public partial class MainWindow : Window
         }
         if (current?.Id != room?.Id) ResetAgentTasks();
         if (current != null) drafts[current.Id] = (Draft.Text, selected, attachment, retry);
+        ClearTaskReceipts();
         ClearChatImages();
         changesVersion = 0;
         current = room;
@@ -561,6 +569,7 @@ public partial class MainWindow : Window
         catch
         {
             RevokeAgentTrust();
+            if (!lost) LocalReports.Event("app.request-failed");
             if (!lost) ShowNotice(L.Pick("Связь прервана. Повторим подключение автоматически.",
                 "Connection lost. We’ll reconnect automatically."));
             lost = true;
@@ -570,8 +579,12 @@ public partial class MainWindow : Window
 
     private async Task Refresh(CancellationToken ct = default)
     {
-        var page = await account!.Read(current!.Id, ct: ct);
+        var client = account!;
+        var roomId = current!.Id;
+        long receiptVersion = taskReceiptVersion;
+        var page = await client.Read(roomId, ct: ct);
         ct.ThrowIfCancellationRequested();
+        if (closed || client != account || roomId != current?.Id) return;
         bool hadMessages = messages.Count > 0;
         bool atEnd = !hadMessages || NearEnd;
         bool peopleChanged = !members.SequenceEqual(page.Members);
@@ -605,19 +618,29 @@ public partial class MainWindow : Window
             messages.AddRange(page.Messages);
             RenderFeed(atEnd, showJump: hadMessages && !atEnd && !unchanged);
         }
+        MergeTaskReceipts(page, receiptVersion);
+        ConfirmTaskDelivery();
         CheckAgentTrust(tail < 0 ? [] : page.Messages[(tail + 1)..]);
+        if (ct.CanBeCanceled && page.More && page.Messages.Length > 0 && messages.Count > page.Messages.Length)
+            await RefreshOlderTaskBadges(client, roomId, messages.Count - page.Messages.Length, ct);
     }
 
     private async void ReadOlder(object sender, RoutedEventArgs e) =>
         await Run(async () =>
         {
             if (messages.Count == 0) return;
-            var page = await account!.Read(current!.Id, messages[0].Id);
+            var client = account!;
+            var roomId = current!.Id;
+            long receiptVersion = taskReceiptVersion;
+            var page = await client.Read(roomId, messages[0].Id);
+            if (closed || client != account || current?.Id != roomId) return;
             if (page.ChangesVersion != changesVersion) { await Refresh(); return; }
             double distance = Scroller.ExtentHeight - Scroller.VerticalOffset;
             messages.InsertRange(0, page.Messages);
             hasEarlier = page.More;
             RenderFeed(false);
+            MergeTaskReceipts(page, receiptVersion);
+            ConfirmTaskDelivery();
             Scroller.UpdateLayout();
             Scroller.ScrollToVerticalOffset(Scroller.ExtentHeight - distance);
         });

@@ -19,7 +19,7 @@ internal record FileData(string Name, byte[] Data);
 internal record ChatMessage(string Id, string SenderId, string? RecipientId, string Text, long CreatedAt, Attachment? File, string Source,
     int Revision = 0, long? EditedAt = null);
 internal record History(Person[] Members, ChatMessage[] Messages, bool More, RoomSettings? Settings = null,
-    long ChangesVersion = 0);
+    long ChangesVersion = 0, Dictionary<string, string>? TaskStates = null);
 internal record SendRequest(string RoomId, string? RecipientId, string Text, FileData? File, Guid RequestId)
 {
     public string Action => "send";
