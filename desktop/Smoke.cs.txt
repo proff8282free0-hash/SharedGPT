@@ -79,6 +79,134 @@ class Smoke
 
 public partial class MainWindow
 {
+    private static async Task CheckClipboardDecoding()
+    {
+        static async Task<byte[]> Pixels(DataObject data)
+        {
+            var format = ChatClipboard.ImageFormat(data) ?? throw new Exception("missing clipboard format");
+            var file = await ChatClipboard.ReadImage(data, format);
+            using var input = file.Open();
+            if (input.CanWrite || file.FullPath != null || input.Length != file.Size ||
+                !file.Name.EndsWith(".png") || file.Preview is not { IsFrozen: true })
+                throw new Exception("screenshot is not an immutable, in-memory PNG");
+            var decoder = new PngBitmapDecoder(input, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            var image = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+            var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(pixels, image.PixelWidth * 4, 0);
+            return pixels;
+        }
+
+        var source = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 18, 60, 220, 0 }, 4);
+        var bitmap = new DataObject(DataFormats.Bitmap, source, false);
+        if (!(await Pixels(bitmap)).SequenceEqual(new byte[] { 18, 60, 220, 255 }))
+            throw new Exception("bitmap with unused alpha became black or transparent");
+        var dib = new byte[48];
+        BitConverter.GetBytes(40).CopyTo(dib, 0);
+        BitConverter.GetBytes(1).CopyTo(dib, 4);
+        BitConverter.GetBytes(2).CopyTo(dib, 8);
+        dib[12] = 1;
+        dib[14] = 24;
+        dib[40] = 255;
+        dib[46] = 255;
+        using var buffer = new MemoryStream(dib);
+        var bottomUp = new DataObject(DataFormats.Dib, buffer, false);
+        if (!(await Pixels(bottomUp)).SequenceEqual(new byte[] { 0, 0, 255, 255, 255, 0, 0, 255 }))
+            throw new Exception("packed DIB orientation, padding or colour mismatch");
+        BitConverter.GetBytes(16_385).CopyTo(dib, 4);
+        try { await Pixels(bottomUp); throw new Exception("oversized DIB accepted"); }
+        catch (ChatError) { }
+        using var badPng = new MemoryStream([1, 2, 3]);
+        try { await Pixels(new DataObject("image/png", badPng, false)); throw new Exception("invalid PNG accepted"); }
+        catch (ChatError) { }
+        Console.WriteLine("OK in-memory bitmap alpha, padded bottom-up DIB, dimension limit and invalid PNG");
+    }
+
+    private const string ScreenshotCaption = "Отчёт за неделю";
+
+    private async Task<LocalFile> StartScreenshotDraft(Person receiver, LocalFile existing)
+    {
+        selected = receiver;
+        DisplayRecipient();
+        Draft.Text = "Отчёт за день";
+        Draft.Select(9, 4);
+        await PasteDraft(() => new DataObject(DataFormats.UnicodeText, "неделю", false));
+        if (Draft.Text != ScreenshotCaption || attachment != null) throw new Exception("text paste failed");
+
+        // A synthetic chart for the draft snapshot. Never read or replace the live clipboard.
+        var visual = new DrawingVisual();
+        using (var draw = visual.RenderOpen())
+        {
+            draw.DrawRectangle(Brushes.White, null, new Rect(0, 0, 320, 180));
+            draw.DrawRoundedRectangle(Brushes.MidnightBlue, null, new Rect(20, 14, 108, 12), 6, 6);
+            draw.DrawRoundedRectangle(Brushes.MediumAquamarine, null, new Rect(236, 14, 64, 12), 6, 6);
+            int[] heights = [44, 58, 42, 84, 70, 96, 113];
+            for (int i = 0; i < heights.Length; i++)
+                draw.DrawRoundedRectangle(i == 6 ? Brushes.MediumAquamarine : Brushes.SlateBlue, null,
+                    new Rect(20 + 42 * i, 160 - heights[i], 28, heights[i]), 5, 5);
+        }
+        var chart = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+        chart.Render(visual);
+        using var source = new MemoryStream();
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(chart));
+        encoder.Save(source);
+        long position = source.Position;
+        var image = new DataObject("PNG", source, false);
+        image.SetData(DataFormats.UnicodeText, "ignore this text", false);
+        attachment = existing;
+        DisplayFile();
+        await PasteDraft(() => image);
+        if (attachment != existing || Draft.Text != ScreenshotCaption) throw new Exception("file silently replaced");
+        Detach(this, new RoutedEventArgs());
+        await PasteDraft(() => image);
+        if (attachment is not { Preview: not null, PixelWidth: 320, PixelHeight: 180 } first ||
+            Draft.Text != ScreenshotCaption || ScreenshotStrip.Visibility != Visibility.Visible ||
+            ScreenshotPreview.Source != first.Preview || source.Position != position)
+            throw new Exception("PNG priority, dimensions, preview or input stream ownership");
+        await PasteDraft(() => image);
+        if (attachment != first) throw new Exception("existing screenshot replaced");
+        Detach(this, new RoutedEventArgs());
+        if (attachment != null || ScreenshotPreview.Source != null || ScreenshotStrip.Visibility != Visibility.Collapsed ||
+            Draft.Text != ScreenshotCaption || selected != receiver) throw new Exception("remove screenshot lost draft");
+        await PasteDraft(() => image);
+        var staged = attachment ?? throw new Exception("missing second screenshot");
+        bool readDuringWork = false;
+        await Run(async () =>
+        {
+            await PasteDraft(() => { readDuringWork = true; return image; });
+            Detach(this, new RoutedEventArgs());
+            await SendDraft();
+        });
+        if (readDuringWork || attachment != staged || retry != null) throw new Exception("busy draft mutated");
+
+        var original = current!;
+        var outgoing = new Outgoing(original.Id, receiver.Id, Draft.Text, staged, Guid.NewGuid());
+        try
+        {
+            await Transfer("Отправка файла", staged.Name, staged.Size, (update, ct) =>
+                account!.Upload(outgoing, step =>
+                {
+                    update(step);
+                    if (step.Committing) CancelTransfer(this, new RoutedEventArgs());
+                }, ct));
+            throw new Exception("screenshot uploaded after cancellation");
+        }
+        catch (ChatError ex) when (ex.Message.Contains("остановлена")) { }
+        if (transfer != null || attachment != staged || Draft.Text != ScreenshotCaption || selected != receiver)
+            throw new Exception("canceled screenshot lost draft");
+        try
+        {
+            // The loopback server rejects this unknown room. Retain all draft state for retry.
+            current = original with { Id = Guid.NewGuid().ToString("N") };
+            await SendDraft();
+        }
+        finally { current = original; }
+        if (Toast.Visibility != Visibility.Visible || retry?.File != staged || attachment != staged ||
+            selected != receiver || Draft.Text != ScreenshotCaption) throw new Exception("failed upload lost draft");
+        HideNotice(null, EventArgs.Empty);
+        return staged;
+    }
+
     public async Task Check(int port)
     {
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
@@ -120,7 +248,7 @@ public partial class MainWindow
             throw new Exception("missing update entry");
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("Установка и удаление") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("скриншот") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -183,7 +311,7 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("Install and uninstall") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("screenshot") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();
@@ -242,6 +370,8 @@ public partial class MainWindow
         if (value != 12 || !retryVisible || attempts != 2) throw new Exception("transient retry failed");
         Console.WriteLine("OK 4 GiB boundary arithmetic, long file names and simulated connection retry");
         CommandTests.CheckParsingAndTurns();
+        CodexMigrationTests.Run();
+        await CheckClipboardDecoding();
         if (Environment.GetEnvironmentVariable("SHARED_GPT_LAYOUT_ONLY") == "1")
         {
             Console.WriteLine("Layout only. API tests not run.");
@@ -371,7 +501,13 @@ public partial class MainWindow
             var observer = new ChatService(await SignIn("C"));
             await observer.Join(ticket);
             int publicCount = (await observer.Read(room.Id)).Messages.Length;
+            int beforePaste = (await bob.Read(room.Id)).Messages.Length;
+            var screenshot = await StartScreenshotDraft(members.Single(x => x.Id == bobId), pick);
+            if ((await bob.Read(room.Id)).Messages.Length != beforePaste) throw new Exception("paste sent a message");
+            Snapshot("screenshot-draft");
             await OpenVault();
+            if (attachment != null || selected != null || Draft.Text != "" || ScreenshotPreview.Source != null ||
+                ScreenshotStrip.Visibility != Visibility.Collapsed || retry != null) throw new Exception("draft leaked into vault");
             if (current is not { IsVault: true } vault || vault.OwnerId != me.Id || members.Length != 1 ||
                 Invite.Visibility != Visibility.Collapsed || Recipient.Visibility != Visibility.Collapsed ||
                 Members.Visibility != Visibility.Collapsed || VaultGuide.Visibility != Visibility.Visible)
@@ -415,6 +551,23 @@ public partial class MainWindow
             await OpenChat(room);
             if (Invite.Visibility != Visibility.Visible || Recipient.Visibility != Visibility.Visible ||
                 VaultGuide.Visibility != Visibility.Collapsed) throw new Exception("chat controls not restored");
+            if (attachment != screenshot || selected?.Id != bobId || Draft.Text != ScreenshotCaption ||
+                ScreenshotPreview.Source != screenshot.Preview || retry?.File != screenshot || drafts.ContainsKey(room.Id))
+                throw new Exception("screenshot, caption or recipient not restored");
+            int beforePng = (await bob.Read(room.Id)).Messages.Length;
+            await SendDraft();
+            var withPng = (await bob.Read(room.Id)).Messages;
+            if (withPng.Length != beforePng + 1 || withPng.Last() is not { Source: "chat", File: Attachment png } posted ||
+                posted.Text != ScreenshotCaption || posted.SenderId != me.Id || posted.RecipientId != bobId ||
+                png.Name != screenshot.Name || png.Size != screenshot.Size || attachment != null || retry != null ||
+                Draft.Text.Length != 0 || ScreenshotPreview.Source != null || ScreenshotStrip.Visibility != Visibility.Collapsed)
+                throw new Exception("private screenshot delivery or cleanup failed");
+            byte[] expectedPng = new byte[(int)screenshot.Size];
+            using (var bytes = screenshot.Open()) await bytes.ReadExactlyAsync(expectedPng);
+            if (!(await bob.Download(png.Id)).Data.SequenceEqual(expectedPng)) throw new Exception("PNG changed during delivery");
+            try { await observer.Download(png.Id); throw new Exception("private PNG visible to third member"); }
+            catch (ChatError) { }
+            Console.WriteLine("OK caption, PNG priority, remove, no replacement, busy, failed send, room isolation, retry, private PNG and exact bytes");
             foreach (var bad in new[] { "", "  ", "@all", " @all ", "@ALL" })
             {
                 try { await account.SendFromClassic(room.Id, bad, "invalid target", null, Guid.NewGuid(), _ => { }, CancellationToken.None);

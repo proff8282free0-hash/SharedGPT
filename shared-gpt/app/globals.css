@@ -124,6 +124,7 @@ a.doc:hover{background:#fff;color:var(--shade)}
 select{appearance:none;cursor:pointer;padding:3px 28px 4px 32px;border-radius:7px}
 select:hover{background:var(--lite)}
 .attachment{font-size:.94rem;margin-bottom:7px;max-width:100%;color:#554ab4}
+.attachment .thumbnail{flex:none;width:min(84px,22vw);height:60px;object-fit:contain;background:var(--bg);border:1px solid var(--line);border-radius:8px}
 .attachment span:last-of-type{white-space:nowrap;flex-shrink:0}
 .upload{display:flex;align-items:center;gap:14px;margin:0 0 12px}
 .upload>div{flex:1;min-width:0}

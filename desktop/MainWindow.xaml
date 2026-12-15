@@ -172,6 +172,20 @@
          <Button x:Name="Recipient" Style="{StaticResource Soft}" Click="ChooseRecipient" MinHeight="30" FontSize="13" Padding="10,4" Margin="1,2,6,5"/>
          <Button x:Name="RemoveFile" Style="{StaticResource Bare}" Click="Detach" Visibility="Collapsed" Margin="0,2,0,5" FontSize="13"/>
         </WrapPanel>
+        <Border x:Name="ScreenshotStrip" Visibility="Collapsed" CornerRadius="11" Background="{StaticResource Canvas}" Margin="1,3,2,6" Padding="7">
+         <DockPanel>
+          <Border Width="88" Height="56" Background="White" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,0,12,0">
+           <Image x:Name="ScreenshotPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </Border>
+          <Button x:Name="RemoveScreenshot" DockPanel.Dock="Right" Style="{StaticResource Bare}" Click="Detach" Width="34" Height="34" VerticalAlignment="Center" Margin="8,0,0,0">
+           <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="14"/>
+          </Button>
+          <StackPanel VerticalAlignment="Center">
+           <TextBlock x:Name="ScreenshotTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+           <TextBlock x:Name="ScreenshotDetails" Style="{StaticResource Small}" Margin="0,3,0,0"/>
+          </StackPanel>
+         </DockPanel>
+        </Border>
         <DockPanel LastChildFill="True">
          <Button x:Name="AttachmentButton" Style="{StaticResource Bare}" Click="Attach" VerticalAlignment="Bottom" Margin="0,0,6,0" Height="39">
           <TextBlock Style="{StaticResource Glyph}" Text="&#xE723;" FontSize="19"/>

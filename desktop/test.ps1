@@ -6,7 +6,7 @@ $root = Join-Path $PSScriptRoot 'obj\local-smoke'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 foreach ($file in 'App.xaml','app.ico','MainWindow.xaml','App.xaml.cs','Connections.cs','ClassicPanel.cs','ClassicAction.cs',
     'ClassicCommand.cs','ClassicDelivery.cs','ClassicMonitor.cs','ClassicSources.cs','ServiceEnglish.cs','Dialogs.cs','MainWindow.xaml.cs',
-    'Messages.cs','Transfers.cs','Updates.cs') {
+    'Messages.cs','ChatClipboard.cs','Transfers.cs','Updates.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file) -Force
 }
 $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ChatService.cs'))
@@ -41,7 +41,7 @@ $proj = @'
 </Project>
 '@
 [IO.File]::WriteAllText((Join-Path $root 'Smoke.csproj'),$proj.Replace('RELEASE_VERSION',$version),$utf8)
-foreach ($test in 'Smoke.cs','CommandTests.cs') {
+foreach ($test in 'Smoke.cs','CommandTests.cs','CodexMigrationTests.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot ($test + '.txt')) -Destination (Join-Path $root $test) -Force
 }
 dotnet run --project (Join-Path $root 'Smoke.csproj') -- $Port

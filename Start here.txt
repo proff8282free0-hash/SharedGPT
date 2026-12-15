@@ -1,4 +1,4 @@
-Shared GPT Chat  •  Windows x64  •  Version 1.5.0
+Shared GPT Chat  •  Windows x64  •  Version 1.5.1
 
 GET STARTED
 
@@ -15,15 +15,17 @@ Only share the 16-character invitation code. Anyone who signs in with it can joi
 
 VERSION AND UPDATES
 
-Upgrading from 1.4.1 takes one manual step. Finish any transfers and close the app. If Codex uses the old folder and the path will change, run “Disconnect Codex.cmd” there first. Close Codex. Run SharedGPT-Setup-1.5.0-x64.exe and reconnect Codex from the new folder. Sign in with the same account to keep your chats.
+• From 1.5.0, finish any transfers and select “Updates · 1.5.0” or “Update to 1.5.1”. Choose “Update” and follow the setup wizard.
+• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.5.1-x64.exe.
+• Sign in with the same ChatGPT account to access your chats. If Codex uses the ZIP copy, keep that folder until you move the connection. See “Connect Codex” below.
 
-In version 1.5.0, select “Updates · 1.5.0” on the sign-in screen or in the sidebar to see the installed version and what changed. The app checks GitHub for a newer stable release. You can turn off automatic checks in the same window.
+In version 1.5.1, select “Updates · 1.5.1” on the sign-in screen or in the sidebar to see the installed version and what changed. The app checks GitHub for a newer stable release. You can turn off automatic checks in the same window.
 
 When an update is available, review its release notes. Choose “Later” to keep working, or finish your transfers and select “Update”. The app checks the signature on the update information and verifies the download against its checksum. Follow the setup wizard and reopen the app.
 
 “Update” also runs the installer if you launched the ZIP copy. To stay portable, download the new ZIP manually, close the app and Codex, and replace all eight files in the original folder.
 
-Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.5.0 lack Windows publisher signatures. Windows may show a warning when you run them.
+Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.5.1 lack Windows publisher signatures. Windows may show a warning when you run them.
 
 SEND FROM CHATGPT CLASSIC
 
@@ -58,7 +60,18 @@ CONNECT CODEX
 
 1. Install Codex for Windows. In Shared GPT Chat choose “ChatGPT Classic and Codex” → “Connect Codex” and confirm. For a CLI-only installation use “Connect Codex.cmd”.
 2. Open a new Codex conversation. Try “Show my chats using shared-gpt-chat”. Codex uses the account signed in to the desktop app. To send a file, specify the room, the person and the full local path. Check the recipient, filename, size and message in the Windows confirmation. Keep Codex open until delivery finishes.
-3. Run “Disconnect Codex.cmd” from this folder before moving or removing this copy. Reconnect Codex from the new folder if the path changes.
+
+Moving from the ZIP to the installed app? Choose “Connect Codex” in the new copy and select “Connect”. If the app recognizes a standard connection and verifies that the old folder contains the same SharedGpt.Mcp.exe 1.4.0 module, it offers to move the connection. Check the paths in “Move the Codex connection?”, select “Move” and restart Codex.
+
+If the old folder is missing or the connection was customized, the app leaves it unchanged. For a standard connection, run “Disconnect Codex.cmd” in the old folder if available. Otherwise, check the shared-gpt-chat entry in the Codex MCP settings. After disconnecting the old entry, connect from the new folder. Disconnect the active module before removing its copy of the app.
+
+SEND A SCREENSHOT ON WINDOWS
+
+1. Copy a screenshot to the clipboard. For example, press Win + Shift + S and select an area.
+2. Open a chat, click in the message box and press Ctrl+V or select “Paste”. A PNG preview appears in the draft. Remove any existing attachment first. A second attachment will not replace the first.
+3. Check the preview, add an optional caption and select the recipient. The default sends to everyone in the chat. To remove the attachment, select × “Remove screenshot”. To send it, press Enter or select “Send”.
+
+You can paste directly from the clipboard without saving the screenshot first. For a large image, save it to a file and attach it with the paperclip.
 
 FILES AND PRIVACY
 

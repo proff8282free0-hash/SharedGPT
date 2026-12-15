@@ -1,7 +1,7 @@
 "use client";
 import {useLanguage, LanguagePicker} from "./Language";
 import {translateError} from "./labels";
-import {useEffect,useEffectEvent,useRef,useState, type ReactNode} from "react";
+import {useEffect,useEffectEvent,useRef,useState, type ClipboardEvent, type ReactNode} from "react";
 import Image from "next/image";
 import {discard, MAX_FILE_BYTES, upload, type Checkpoint, type Progress} from "./transfer";
 import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Download, FileText, FolderLock, KeyRound, LockKeyhole, LogOut, Menu, MessageCircle, Monitor, Paperclip, Plus, Search, Send, Sparkles, UserRoundPlus, Users, X} from "lucide-react";
@@ -20,6 +20,42 @@ async function api<T>(action:string,value:Record<string,unknown>={}):Promise<T>{
   const data=await r.json().catch(()=>({error:"Нет ответа сервера. Попробуйте ещё раз."})) as T & {error?:string};
   if(!r.ok||data.error)throw new Error(data.error||"Ошибка сервера");
   return data;
+}
+const rasterImage=/^image\/(png|jpeg|webp|gif|bmp|avif)$/i;
+function pastedImage(data:DataTransfer|null):File|string|undefined{
+  const unavailable="Не удалось вставить изображение. Прикрепите его через скрепку.";
+  if(!data)return;
+  try{
+    // Both lists can describe the same file. Ignore alternate HTML and text
+    // representations of an image, keeping the draft's caption intact.
+    const files=Array.from(data.files??[]);
+    const items=Array.from(data.items??[]).filter(item=>item.kind==="file");
+    const image=files.find(file=>file.type.startsWith("image/"));
+    const item=items.find(item=>item.type.startsWith("image/"));
+    if(!image&&!item){
+      if(!files.length&&!items.length&&data.types?.includes("Files"))return unavailable;
+      return;
+    }
+    if(files.length>1||items.length>1)return "Вставьте одно изображение за раз.";
+    const source=image??item?.getAsFile();
+    if(!source)return unavailable;
+    if(!rasterImage.test(source.type))return "Этот формат изображения можно прикрепить через скрепку.";
+    if(source.name)return source;
+    return new File([source],"screenshot."+source.type.slice(6),{type:source.type});
+  }catch{return unavailable}
+}
+function AttachmentIcon({file}:{file:File}){
+  const [preview,setPreview]=useState<{file:File,url:string}>();
+  useEffect(()=>{
+    if(!rasterImage.test(file.type))return;
+    let url:string;
+    try{url=URL.createObjectURL(file)}catch{return}
+    const image=new window.Image();
+    image.onload=()=>setPreview({file,url});
+    image.src=url;
+    return ()=>{image.onload=null;URL.revokeObjectURL(url)};
+  },[file]);
+  return preview?.file===file?<Image className="thumbnail" src={preview.url} width={84} height={60} alt="" unoptimized/>:<FileText/>;
 }
 function FileProgress({state,total,cancel}:{state:Progress,total:number,cancel:()=>void}){
   const {t,size}=useLanguage();
@@ -210,6 +246,22 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     void discard(checkpoints.current.get(request.current));
     checkpoints.current.delete(request.current);request.current="";
   }
+  function attach(chosen:File){
+    if(file){setError("Сначала уберите прикреплённый файл.");return}
+    if(chosen.size>MAX_FILE_BYTES||!chosen.size){setError("Выберите непустой файл до 4 ГиБ.");return}
+    editDraft();setFile(chosen);setError("");
+  }
+  function removeFile(){
+    editDraft();setFile(undefined);setError("");box.current?.focus();
+  }
+  function paste(event:ClipboardEvent<HTMLTextAreaElement>){
+    if(busy||event.defaultPrevented)return;
+    const image=pastedImage(event.clipboardData);
+    if(!image)return;
+    event.preventDefault();
+    if(typeof image==="string")setError(image);
+    else attach(image);
+  }
   function cancelUpload(){
     if(!controller.current)return;
     controller.current.abort();
@@ -221,7 +273,8 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
   function select(r:Room){
     setNav(false);if(r.id===room?.id)return;
     if(room)drafts.current.set(room.id,{text,to,file,requestId:request.current});
-    const draft=drafts.current.get(r.id);setText(draft?.text||"");setFile(draft?.file);setTo(r.isVault?"":draft?.to||"");setAssigned("");
+    const draft=drafts.current.get(r.id);drafts.current.delete(r.id);
+    setText(draft?.text||"");setFile(draft?.file);setTo(r.isVault?"":draft?.to||"");setAssigned("");
     active.current=r.id;request.current=draft?.requestId||"";setRoom(r);setReady(false);setMsgs([]);setMembers([]);setMore(false);setSyncError("");setError("");
   }
   const onHomeLoaded=useEffectEvent(async (data:{me:User,rooms:Room[]})=>{
@@ -367,7 +420,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        {!msgs.length&&(room.isVault?<div className="empty"><span className="bigIcon"><FolderLock/></span>
        <h2>{ready?t("Добавьте файл для ИИ"):t("Загружаем файлы…")}</h2>
        {ready&&<><p>{t("Прикрепите файл до 4 ГиБ и сохраните его. Затем выберите «Поручение для ИИ», чтобы указать чат и получателя.")}</p>
-       <button className="soft" disabled={busy} onClick={()=>fileInput.current?.click()}><Paperclip/>{t("Выбрать файл")}</button></>}</div>:
+       <button className="soft" disabled={busy||!!file} onClick={()=>fileInput.current?.click()}><Paperclip/>{t("Выбрать файл")}</button></>}</div>:
        <div className="empty"><span className="bigIcon"><MessageCircle/></span><h2>{ready?t("Начало переписки"):t("Загружаем сообщения…")}</h2>
        {ready&&<p>{members.length<2?t("Пригласите друзей по коду или напишите первое сообщение."):t("Отправьте первое сообщение или прикрепите файл.")}</p>}</div>)}
        {msgs.map((m,i)=>{
@@ -393,20 +446,15 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        <div className="compose">
         {room.isVault?<small className="vault-privacy"><LockKeyhole/>{t("Доступ есть только у вас и подключённого ИИ.")}</small>:
         <div className="recipient"><label><AtSign/><select disabled={busy} aria-label={t("Получатель")} value={to} onChange={e=>{editDraft();setTo(e.target.value)}}><option value="">{t("Всем в чате")}</option>{members.filter(u=>u.id!==me.id).map(u=><option key={u.id} value={u.id}>{u.name} · {u.id.slice(-5)}</option>)}</select><ChevronDown/></label>{to&&<small><LockKeyhole/>{t("Личное сообщение")}</small>}</div>}
-        {file&&<div className="attachment"><FileText/><span className="truncate" title={file.name}>{file.name}</span><span>{size(file.size)}</span>{!progress&&<button className="icon" disabled={busy} aria-label={t("Убрать файл")} onClick={()=>{editDraft();setFile(undefined);setError("")}}><X/></button>}</div>}
+        {file&&<div className="attachment" key={room.id} aria-live="polite"><AttachmentIcon file={file}/><span className="truncate" title={file.name}>{file.name}</span><span>{size(file.size)}</span>{!progress&&<button className="icon" disabled={busy} aria-label={t("Убрать файл")} onClick={removeFile}><X/></button>}</div>}
         {progress&&file&&<FileProgress state={progress} total={file.size} cancel={cancelUpload}/>}
         <div className="editor">
          <input ref={fileInput} type="file" hidden disabled={busy} onChange={e=>{
            const chosen=e.target.files?.[0];e.target.value="";
-           if(!chosen)return;
-           editDraft();
-           if(chosen.size>MAX_FILE_BYTES||!chosen.size){
-             setFile(undefined);setError("Выберите непустой файл до 4 ГиБ.");return;
-           }
-           setFile(chosen);setError("");
+           if(chosen)attach(chosen);
          }}/>
-         <button className="icon" title={t("Прикрепить файл до 4 ГиБ")} aria-label={t("Прикрепить файл")} disabled={busy} onClick={()=>fileInput.current?.click()}><Paperclip/></button>
-         <textarea rows={1} ref={box} value={text} placeholder={room.isVault?t("Подпись или заметка…"):to?t("Личное сообщение…"):t("Напишите сообщение…")} maxLength={12000} disabled={busy} onChange={e=>{editDraft();setText(e.target.value)}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
+         <button className="icon" title={file?t("Сначала уберите прикреплённый файл."):t("Прикрепить файл до 4 ГиБ")} aria-label={t("Прикрепить файл")} disabled={busy||!!file} onClick={()=>fileInput.current?.click()}><Paperclip/></button>
+         <textarea rows={1} ref={box} value={text} title={t("Вставьте текст или скриншот (Ctrl+V)")} placeholder={room.isVault?t("Подпись или заметка…"):file?t("Подпись к файлу…"):to?t("Личное сообщение…"):t("Напишите сообщение…")} maxLength={12000} disabled={busy} onPaste={paste} onChange={e=>{editDraft();setText(e.target.value)}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
          <button className={room.isVault?"primary save-file":"primary send"} aria-label={room.isVault?t("Сохранить"):t("Отправить")} disabled={!ready||busy||(!text.trim()&&!file)} onClick={send}>{room.isVault?t("Сохранить"):<Send/>}</button>
         </div>
        </div>

@@ -23,8 +23,8 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• Установка и удаление через Windows.\n• Проверка обновлений и просмотр изменений прямо в программе.\n• Проверка подписи сведений о выпуске и контрольной суммы установщика.",
-        "• Install and uninstall through Windows.\n• Check for updates and read release notes in the app.\n• Verify signed release information and the installer checksum.");
+        "• Вставьте скриншот в поле сообщения через Ctrl+V или кнопку «Вставить». Проверьте снимок и адресата перед отправкой.\n• При смене папки SharedGPT можно подтвердить перенос подключения Codex, если модули совпадают.",
+        "• Paste a screenshot with Ctrl+V or the Paste button. Check the preview and the recipient before sending.\n• When moving SharedGPT, you can confirm a new path for an existing Codex connection if the modules match.");
 
     private void ApplyUpdateLabels()
     {

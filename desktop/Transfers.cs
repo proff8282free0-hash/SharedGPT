@@ -4,16 +4,21 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Windows.Media.Imaging;
 
 namespace SharedChat;
 
 // This type is local only. Only Name and Size are included in the wire format.
 internal sealed record LocalFile
 {
-    internal string FullPath { get; }
+    internal string? FullPath { get; }
     internal string Name { get; }
     internal long Size { get; }
     private DateTime LastWriteUtc { get; }
+    private readonly byte[]? png;
+    internal BitmapSource? Preview { get; }
+    internal int PixelWidth { get; }
+    internal int PixelHeight { get; }
 
     internal LocalFile(string path)
     {
@@ -23,6 +28,19 @@ internal sealed record LocalFile
         Size = info.Length;
         LastWriteUtc = info.LastWriteTimeUtc;
         ChatService.CheckSize(Size);
+    }
+
+    // The compressed screenshot belongs to its draft. No disk path or persistent stream.
+    internal LocalFile(byte[] encoded, BitmapSource preview, int width, int height)
+    {
+        ChatService.CheckSize(encoded.LongLength);
+        png = encoded;
+        Size = encoded.LongLength;
+        Preview = preview;
+        PixelWidth = width;
+        PixelHeight = height;
+        var title = L.Pick("Снимок", "Screenshot");
+        Name = $"{title}-{DateTime.Now:HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.png";
     }
 
     internal static string RemoteName(string name)
@@ -39,13 +57,14 @@ internal sealed record LocalFile
         return name[..cut] + "…" + extension;
     }
 
-    internal FileStream Open()
+    internal Stream Open()
     {
-        var input = new FileStream(FullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
+        if (png != null) return new MemoryStream(png, writable: false);
+        var input = new FileStream(FullPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         try
         {
-            if (input.Length != Size || File.GetLastWriteTimeUtc(FullPath) != LastWriteUtc)
+            if (input.Length != Size || File.GetLastWriteTimeUtc(FullPath!) != LastWriteUtc)
                 throw new ChatError(L.Pick("После выбора файл изменился. Прикрепите его заново.",
                     "The file has changed since you selected it. Attach it again."));
             return input;

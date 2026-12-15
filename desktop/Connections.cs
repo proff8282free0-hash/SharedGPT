@@ -3,11 +3,12 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 
 namespace SharedChat;
 
-internal static class CodexSetup
+internal static partial class CodexSetup
 {
     // Match the publisher as well as the app name. Ignore the current directory and PATH.
     private const string Family = "OpenAI.Codex_2p2nqsd0c76g0";
@@ -49,34 +50,189 @@ internal static class CodexSetup
 
     internal static bool Verified(Stream file) => Convert.ToHexString(SHA256.HashData(file)) == BridgeHash;
 
-    // Invoked only by the confirmation button. No discovery, writes or app launches at startup.
-    public static async Task Connect()
+    private const string Server = "shared-gpt-chat";
+    private const string FileName = "SharedGpt.Mcp.exe";
+    internal sealed record Move(string Previous, string Destination);
+
+    private static ChatError Custom() => new(L.Pick(
+        "В Codex уже есть другое или настроенное вручную подключение shared-gpt-chat. Проверьте его параметры в разделе MCP. Автоперенос недоступен.",
+        "Codex has a different or customized shared-gpt-chat entry. Review it in MCP settings. It cannot be moved automatically."));
+    private static ChatError Unconfirmed() => new(L.Pick(
+        "Не удалось подтвердить путь к модулю. Проверьте shared-gpt-chat в настройках MCP в Codex и повторите подключение.",
+        "Could not verify the module path. Check shared-gpt-chat in Codex MCP settings and try connecting again."));
+
+    // Only the exact, enabled stdio shape emitted for our default CLI registration is eligible.
+    private static string RegisteredPath(string json)
     {
-        string bridge = Path.Combine(AppContext.BaseDirectory, "SharedGpt.Mcp.exe");
-        if (!File.Exists(bridge)) throw new ChatError(L.Pick("Распакуйте архив целиком. Для подключения рядом с программой нужен SharedGpt.Mcp.exe.",
-            "Extract the entire archive. SharedGpt.Mcp.exe must be in the same folder as the app."));
-        using var locked = File.Open(bridge, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (!Verified(locked)) throw new ChatError(L.Pick("Версия модуля Codex отличается. Возьмите SharedGpt.Mcp.exe из того же архива, что и программу.",
-            "This Codex module does not match the app. Use SharedGpt.Mcp.exe from the same archive."));
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var entry = doc.RootElement;
+            if (entry.GetProperty("name").GetString() != Server) throw Custom();
+            if (entry.GetProperty("enabled").ValueKind == JsonValueKind.False)
+                throw new ChatError(L.Pick("Подключение shared-gpt-chat отключено. Включите его в настройках MCP в Codex и повторите попытку.",
+                    "The shared-gpt-chat connection is disabled. Enable it in Codex MCP settings and try again."));
+            var transport = entry.GetProperty("transport");
+            if (entry.EnumerateObject().Count() != 8 || entry.GetProperty("enabled").ValueKind != JsonValueKind.True ||
+                new[] { "disabled_reason", "enabled_tools", "disabled_tools", "startup_timeout_sec", "tool_timeout_sec" }
+                    .Any(name => entry.GetProperty(name).ValueKind != JsonValueKind.Null) ||
+                transport.EnumerateObject().Count() != 6 || transport.GetProperty("type").GetString() != "stdio" ||
+                transport.GetProperty("args").GetArrayLength() != 0 || transport.GetProperty("env_vars").GetArrayLength() != 0 ||
+                transport.GetProperty("env").ValueKind != JsonValueKind.Null || transport.GetProperty("cwd").ValueKind != JsonValueKind.Null)
+                throw Custom();
+            return transport.GetProperty("command").GetString() ?? throw Custom();
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { throw Custom(); }
+    }
+
+    // 'mcp get' can omit custom TOML options. Accept only the simple stanza produced by 'mcp add'.
+    // Do not try to edit or serialize the config, or interpret ambiguous multiline/escaped keys.
+    private static bool StandardEntry(IEnumerable<string> lines, string path)
+    {
+        bool inEntry = false, found = false;
+        foreach (var raw in lines)
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            if (line.Contains("'''") || line.Contains("\"\"\"")) return false;
+            if (inEntry && !found && line == $"command = '{path}'")
+            {
+                found = true;
+                continue;
+            }
+            if (!inEntry && !found && line == "[mcp_servers.shared-gpt-chat]")
+            {
+                inEntry = true;
+                continue;
+            }
+            if (line.Contains(Server, StringComparison.OrdinalIgnoreCase)) return false;
+            int equals = line.IndexOf('=');
+            string key = equals < 0 || line.StartsWith('[') ? line : line[..equals];
+            if (key.Contains("\\u", StringComparison.OrdinalIgnoreCase) && key.Contains('"')) return false;
+            if (line.StartsWith('[')) inEntry = false;
+            if (inEntry) return false;
+        }
+        return found;
+    }
+
+    private static void RequireStandardEntry(string path)
+    {
+        string home = Environment.GetEnvironmentVariable("CODEX_HOME") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+        string file = Path.Combine(home, "config.toml");
+        try
+        {
+            if (!Path.IsPathFullyQualified(home) || new FileInfo(file).Length > 8 * 1024 * 1024 ||
+                !StandardEntry(File.ReadLines(file, new UTF8Encoding(false, true)), path))
+                throw Custom();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { throw Custom(); }
+    }
+
+    private static bool LocalPath(string path)
+    {
+        if (path.Length < 4 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\' ||
+            path.Any(c => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format or
+                System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator) ||
+            !string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase)) return false;
+        var invalid = Path.GetInvalidFileNameChars();
+        return path[3..].Split('\\').All(part => part.Length > 0 && part.IndexOfAny(invalid) < 0 &&
+            !part.EndsWith('.') && !part.EndsWith(' '));
+    }
+
+    private static FileStream LockBridge(string path, bool previous)
+    {
+        if (!LocalPath(path)) throw Custom();
+        try
+        {
+            string current = path[..3];
+            if (new DriveInfo(current).DriveType is not (DriveType.Fixed or DriveType.Removable)) throw Custom();
+            foreach (string part in path[3..].Split('\\'))
+            {
+                current = Path.Combine(current, part);
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw Custom();
+            }
+            var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try
+            {
+                if (stream.Length <= 1024 * 1024 && Verified(stream)) return stream;
+                if (previous) throw Custom();
+                throw new ChatError(L.Pick("Версия модуля Codex отличается. Переустановите программу из одного комплекта.",
+                    "The Codex module does not match this app. Reinstall both files from the same package."));
+            }
+            catch { stream.Dispose(); throw; }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ChatError(previous
+                ? L.Pick("Прежний модуль недоступен. Восстановите его или проверьте старую запись shared-gpt-chat в настройках MCP в Codex. Путь не изменён.",
+                    "Cannot access the previous module. Restore it or review the old shared-gpt-chat entry in Codex MCP settings. The path was not changed.")
+                : L.Pick("Не удаётся открыть SharedGpt.Mcp.exe рядом с программой. Установите полный комплект.",
+                    "Cannot open SharedGpt.Mcp.exe next to the app. Install the complete package."));
+        }
+    }
+
+    private static async Task<string?> Invoke(string executable, params string[] args)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
+        };
+        foreach (string arg in args) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start) ?? throw Unconfirmed();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            await Task.WhenAll(output, process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token),
+                process.WaitForExitAsync(deadline.Token)).WaitAsync(deadline.Token);
+            return process.ExitCode == 0 ? await output : null;
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            throw new ChatError(L.Pick("Нет ответа от Codex. Проверьте раздел MCP в настройках Codex.",
+                "Codex did not respond. Check the MCP section of your Codex settings."));
+        }
+    }
+
+    // Called only by the two explicit confirmation buttons. No setup work at startup.
+    internal static Task<Move?> Connect(Move? confirmed = null)
+    {
         var cli = Locate() ?? throw new ChatError(L.Pick("Приложение Codex для Windows не найдено. Если у вас только командная строка Codex, запустите «Подключить Codex.cmd» из архива.",
             "Could not find Codex for Windows. If you only use the Codex CLI, run “Connect Codex.cmd” from the extracted folder."));
-        var start = new ProcessStartInfo(bridge)
+        return ConnectCore(cli, Path.Combine(AppContext.BaseDirectory, FileName), confirmed);
+    }
+
+    private static async Task<Move?> ConnectCore(string cli, string bridge, Move? confirmed)
+    {
+        using var destination = LockBridge(bridge, false);
+        var entry = await Invoke(cli, "mcp", "get", Server, "--json");
+        string? previous = entry == null ? null : RegisteredPath(entry);
+        if (confirmed == null && (previous == null || string.Equals(previous, bridge, StringComparison.OrdinalIgnoreCase)))
         {
-            WorkingDirectory = AppContext.BaseDirectory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            ArgumentList = { "--connect", cli }
-        };
-        using var process = Process.Start(start) ?? throw new ChatError(L.Pick("Не удалось запустить модуль Codex.", "Could not start the Codex module."));
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45)); }
-        catch (TimeoutException) { throw new ChatError(L.Pick("Нет ответа от Codex. Проверьте раздел MCP в настройках Codex.",
-            "Codex did not respond. Check the MCP section of your Codex settings.")); }
-        if (process.ExitCode != 0) throw new ChatError(L.Pick("Не удалось подтвердить подключение. Если уже подключили модуль из другой папки, сначала отключите его там.",
-            "Could not confirm the connection. If you connected from a different folder, disconnect it there first."));
+            // First-time and repeat connections retain the pinned bridge's own conflict checks.
+            if (await Invoke(bridge, "--connect", cli) == null) throw Unconfirmed();
+            return null;
+        }
+        if (previous == null) throw Unconfirmed();
+        var move = new Move(previous, bridge);
+        if (confirmed != null && confirmed != move)
+            throw new ChatError(L.Pick("Настройки Codex изменились. Начните подключение заново.",
+                "Codex settings changed. Start connecting again."));
+        if (string.Equals(previous, bridge, StringComparison.OrdinalIgnoreCase)) throw Unconfirmed();
+        using var source = LockBridge(previous, true);
+        RequireStandardEntry(previous);
+        if (confirmed == null) return move;
+
+        // Both binaries and the original settings have just been rechecked. Never remove the old entry first.
+        if (await Invoke(cli, "mcp", "add", Server, "--", bridge) == null) throw Unconfirmed();
+        var after = await Invoke(cli, "mcp", "get", Server, "--json") ?? throw Unconfirmed();
+        if (!string.Equals(RegisteredPath(after), bridge, StringComparison.OrdinalIgnoreCase) ||
+            await Invoke(bridge, "--connect", cli) == null) throw Unconfirmed();
+        return null;
     }
 }
 
@@ -87,15 +243,29 @@ public partial class MainWindow
         Dialog(L.Pick("Подключить Codex?", "Connect Codex?"),
             L.Pick("В настройках Codex появится модуль shared-gpt-chat. Он сможет читать доступные вам чаты и отправлять сообщения и файлы от вашего имени по вашему запросу.\n\nСохраните папку с программой на месте.",
                 "This adds shared-gpt-chat to your Codex settings. When you ask, it can read your chats and send messages and files on your behalf.\n\nKeep the app folder in its current location."),
-            L.Pick("Подключить", "Connect"), async () =>
-            {
-                await CodexSetup.Connect();
-                Dialog(L.Pick("Codex подключён", "Codex connected"),
-                    L.Pick("Откройте новый диалог в Codex и попросите показать ваши чаты в «Общем чате GPT».\n\nЧтобы отключить модуль, запустите «Отключить Codex.cmd» в папке программы.",
-                        "Open a new conversation in Codex and ask it to list your chats in Shared GPT Chat.\n\nTo disconnect, run “Disconnect Codex.cmd” from the app folder."),
-                    L.Pick("Готово", "Done"), () => { Dismiss(); return Task.CompletedTask; });
-                Alternate.Visibility = Visibility.Collapsed;
-            });
+            L.Pick("Подключить", "Connect"), () => ConnectCodex(null));
         return Task.CompletedTask;
+    }
+
+    private async Task ConnectCodex(CodexSetup.Move? confirmed)
+    {
+        var move = await CodexSetup.Connect(confirmed);
+        if (move != null)
+        {
+            Dialog(L.Pick("Перенести подключение Codex?", "Move the Codex connection?"),
+                L.Pick("Оба модуля проверены. Изменится путь в Codex. Прежняя папка останется на месте.",
+                    "Both modules were verified. Only the Codex path will change. The old folder will stay in place.") +
+                L.Pick("\n\nПрежний путь\n", "\n\nCurrent path\n") + move.Previous +
+                L.Pick("\n\nНовый путь\n", "\n\nNew path\n") + move.Destination,
+                L.Pick("Перенести", "Move"), () => ConnectCodex(move));
+            return;
+        }
+        Dialog(L.Pick("Codex подключён", "Codex connected"),
+            (confirmed == null ? "" : L.Pick("Перезапустите Codex, чтобы применить новый путь.\n\n",
+                "Restart Codex to use the new path.\n\n")) +
+            L.Pick("Откройте новый диалог в Codex и попросите показать ваши чаты в «Общем чате GPT».\n\nЧтобы отключить модуль, запустите «Отключить Codex.cmd» в папке программы.",
+                "Open a new conversation in Codex and ask it to list your chats in Shared GPT Chat.\n\nTo disconnect, run “Disconnect Codex.cmd” from the app folder."),
+            L.Pick("Готово", "Done"), () => { Dismiss(); return Task.CompletedTask; });
+        Alternate.Visibility = Visibility.Collapsed;
     }
 }

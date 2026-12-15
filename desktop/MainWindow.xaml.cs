@@ -131,9 +131,12 @@ public partial class MainWindow : Window
         BlankHint.Text = L.Pick("Напишите первое сообщение.", "Send the first message.");
         ToBottom.Content = L.Pick("К новым сообщениям", "Jump to latest");
         RemoveFile.ToolTip = L.Pick("Убрать вложение", "Remove attachment");
+        RemoveScreenshot.ToolTip = L.Pick("Убрать скриншот", "Remove screenshot");
+        AutomationProperties.SetName(RemoveScreenshot, (string)RemoveScreenshot.ToolTip);
         AttachmentButton.ToolTip = L.Pick("Прикрепить файл до 4 ГиБ", "Attach a file up to 4 GiB");
         AutomationProperties.SetName(AttachmentButton, L.Pick("Прикрепить файл", "Attach file"));
-        PasteAnswerButton.ToolTip = L.Pick("Вставить ответ из ChatGPT Classic", "Paste a reply from ChatGPT Classic");
+        PasteAnswerButton.ToolTip = L.Pick("Вставить скриншот или текст, например ответ из ChatGPT Classic (Ctrl + V)",
+            "Paste a screenshot or text, such as a reply from ChatGPT Classic (Ctrl + V)");
         SendButton.ToolTip = L.Pick("Отправить (Enter)", "Send (Enter)");
         AutomationProperties.SetName(SendButton, L.Pick("Отправить", "Send"));
         AutomationProperties.SetName(Draft, L.Pick("Сообщение", "Message"));
@@ -313,6 +316,7 @@ public partial class MainWindow : Window
         members = [];
         messages.Clear();
         drafts.Clear();
+        DisplayFile();
         Rooms.Children.Clear();
         Feed.Children.Clear();
         Code.Clear();
@@ -383,7 +387,14 @@ public partial class MainWindow : Window
         Conversation.Visibility = Vis(room != null);
         Welcome.Visibility = Vis(room == null);
         RenderRooms();
-        if (room == null) return;
+        if (room == null)
+        {
+            retry = null;
+            attachment = null;
+            Draft.Clear();
+            DisplayFile();
+            return;
+        }
         ChatInitial.Text = room.IsVault ? L.Pick("ИИ", "AI") : Initial(room.Name);
         ChatTitle.Text = room.IsVault ? VaultLabel.Text : room.Name;
         ChatTitle.ToolTip = ChatTitle.Text;
@@ -391,7 +402,6 @@ public partial class MainWindow : Window
         Invite.Visibility = Vis(!room.IsVault && room.OwnerId == me.Id);
         Members.Visibility = Recipient.Visibility = Vis(!room.IsVault);
         VaultSubtitle.Visibility = VaultGuide.Visibility = Vis(room.IsVault);
-        DraftHint.Text = room.IsVault ? L.Pick("Подпись к файлу или заметка…", "File caption or note…") : L.Pick("Напишите сообщение…", "Write a message…");
         string submit = room.IsVault ? L.Pick("Сохранить в личной папке", "Save to AI Files") : L.Pick("Отправить", "Send");
         SendButton.ToolTip = submit + " (Enter)";
         AutomationProperties.SetName(SendButton, submit);
@@ -400,7 +410,8 @@ public partial class MainWindow : Window
         ComposerHelp.Text = (room.IsVault ? L.Pick("Enter для сохранения", "Enter to save") : L.Pick("Enter для отправки", "Enter to send")) +
             L.Pick("  ·  Shift + Enter для новой строки  ·  Файл до 4 ГиБ",
                 "  ·  Shift + Enter for a new line  ·  Files up to 4 GiB");
-        var saved = drafts.GetValueOrDefault(room.Id);
+        // Only inactive rooms own a saved copy. Removing an image also releases its bytes.
+        drafts.Remove(room.Id, out var saved);
         Draft.Text = saved.Text ?? "";
         Draft.CaretIndex = Draft.Text.Length;
         selected = room.IsVault ? null : saved.Selected;

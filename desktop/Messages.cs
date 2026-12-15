@@ -2,7 +2,6 @@ using Microsoft.Win32;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -150,34 +149,22 @@ public partial class MainWindow
     }
     private void DraftKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) PasteAnswer(sender, e);
+        }
+        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
         {
             e.Handled = true;
             OnSend(sender, e);
         }
     }
-    private void PasteAnswer(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var text = Clipboard.GetText();
-            if (string.IsNullOrWhiteSpace(text)) { ShowNotice(L.Pick("Сначала скопируйте ответ из ChatGPT Classic.", "Copy a reply from ChatGPT Classic first.")); return; }
-            if (Draft.Text.Length - Draft.SelectionLength + text.Length > Draft.MaxLength)
-            {
-                ShowNotice(L.Pick("Ответ не поместится в сообщение. Разделите его или прикрепите файлом.",
-                    "This reply is too long. Split it into messages or attach it as a file."));
-                return;
-            }
-            int position = Draft.SelectionStart;
-            Draft.SelectedText = text;
-            Draft.CaretIndex = Math.Min(Draft.Text.Length, position + text.Length);
-            Draft.Focus();
-        }
-        catch (COMException) { ShowNotice(L.Pick("Вставьте ответ с помощью Ctrl + V.", "Paste the reply with Ctrl + V.")); }
-    }
+    private async void OnSend(object sender, RoutedEventArgs e) => await SendDraft();
 
-    private async void OnSend(object sender, RoutedEventArgs e)
+    private async Task SendDraft()
     {
+        if (transfer != null || Shade.Visibility == Visibility.Visible) return;
         await Run(async () =>
         {
             if (current == null) return;
@@ -201,16 +188,34 @@ public partial class MainWindow
         }, true);
     }
 
-    private void Detach(object sender, RoutedEventArgs e) { attachment = null; DisplayFile(); }
+    private void Detach(object sender, RoutedEventArgs e)
+    {
+        if (working || transfer != null) return;
+        attachment = null;
+        retry = null;
+        DisplayFile();
+        Draft.Focus();
+    }
+
     private void DisplayFile()
     {
-        RemoveFile.Visibility = Vis(attachment != null);
-        RemoveFile.Content = attachment == null ? "" : $"{Short(attachment.Name, 28)}  ·  {Bytes(attachment.Size)}  ×";
+        bool image = attachment?.Preview != null;
+        ScreenshotStrip.Visibility = Vis(image);
+        ScreenshotPreview.Source = attachment?.Preview;
+        ScreenshotTitle.Text = image ? attachment!.Name : "";
+        ScreenshotDetails.Text = image
+            ? $"PNG  ·  {attachment!.PixelWidth} × {attachment.PixelHeight}  ·  {Bytes(attachment.Size)}" : "";
+        DraftHint.Text = image ? L.Pick("Подпись к скриншоту…", "Add a caption…")
+            : current?.IsVault == true ? L.Pick("Подпись к файлу или заметка…", "File caption or note…")
+            : L.Pick("Напишите сообщение…", "Write a message…");
+        RemoveFile.Visibility = Vis(attachment != null && !image);
+        RemoveFile.Content = attachment == null || image ? "" : $"{Short(attachment.Name, 28)}  ·  {Bytes(attachment.Size)}  ×";
         RemoveFile.ToolTip = L.Pick("Убрать вложение ", "Remove attachment ") + attachment?.Name;
     }
 
     private async void Attach(object sender, RoutedEventArgs e)
     {
+        if (attachment != null) { ShowNotice(ExistingAttachment().Message); return; }
         var open = new OpenFileDialog { Title = L.Pick("Прикрепить файл до 4 ГиБ", "Attach a file up to 4 GiB"), CheckFileExists = true, Multiselect = false };
         if (open.ShowDialog(this) != true) return;
         var path = open.FileName;

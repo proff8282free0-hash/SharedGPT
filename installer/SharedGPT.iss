@@ -3,7 +3,7 @@
 #endif
 
 #ifndef ReleaseVersion
-  #error Supply /DReleaseVersion with the three-part release version, for example 1.5.0.
+  #error Supply /DReleaseVersion with the three-part release version, for example 1.5.1.
 #endif
 
 ; All eight SHA-256 values come from the independently verified release ZIP.
@@ -90,8 +90,8 @@ english.OpenChat=Launch Shared GPT Chat
 russian.OpenChat=Запустить «Общий чат GPT»
 
 [Messages]
-english.WelcomeLabel2=This will install [name/ver] for your Windows account.%n%nClose the app before reinstalling. If Codex uses a copy from a ZIP, run Disconnect Codex.cmd in the old folder before switching. Close Codex before replacing its module.
-russian.WelcomeLabel2=Мастер установит [name/ver] для вашей учётной записи Windows.%n%nПеред переустановкой закройте программу. Если Codex подключён к версии из ZIP, сначала запустите «Отключить Codex.cmd» в прежней папке. Перед заменой модуля закройте Codex.
+english.WelcomeLabel2=This will install [name/ver] for your Windows account.%n%nClose the chat app before updating. If Codex uses a ZIP copy, keep that folder. After installation, select Connect Codex in the new app to check whether the connection can be moved.
+russian.WelcomeLabel2=Мастер установит [name/ver] для вашей учётной записи Windows.%n%nПеред обновлением закройте чат. Если Codex подключён к версии из ZIP, сохраните старую папку. После установки нажмите «Подключить Codex» в новой программе, чтобы проверить возможность переноса.
 english.ConfirmUninstall=Remove %1?%n%nIf Codex uses this copy, choose No and run Disconnect Codex.cmd in the installation folder first. Close Codex and the app before removal. Your saved sign-in and language settings will be kept.
 russian.ConfirmUninstall=Удалить %1?%n%nЕсли к этой копии подключён Codex, выберите «Нет» и сначала запустите «Отключить Codex.cmd» в папке установки. Закройте Codex и программу. Данные входа и выбор языка сохранятся.
 

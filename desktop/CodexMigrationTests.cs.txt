@@ -1,0 +1,100 @@
+using System.IO;
+using System.Text.Json;
+
+namespace SharedChat;
+
+// Only Run() belongs in the normal smoke suite. The optional CLI check needs a new, empty CODEX_HOME.
+internal static class CodexMigrationTests
+{
+    internal static void Run() => CodexSetup.CheckMigrationRules();
+    internal static Task CheckCliAsync(string cli, string root) => CodexSetup.CheckIsolatedCli(cli, root);
+}
+
+internal static partial class CodexSetup
+{
+    internal static void CheckMigrationRules()
+    {
+        const string old = @"C:\Shared GPT\Прежняя папка\SharedGpt.Mcp.exe";
+        const string header = "[mcp_servers.shared-gpt-chat]";
+        const string cmd = "command = '" + old + "'";
+        static void Check(bool valid) { if (!valid) throw new Exception("Codex migration policy failed"); }
+        Check(LocalPath(old));
+        foreach (var path in new[] {
+            "SharedGpt.Mcp.exe", @"..\SharedGpt.Mcp.exe", @"\\host\share\SharedGpt.Mcp.exe",
+            @"\\?\C:\SharedGpt.Mcp.exe", @"C:\a\..\SharedGpt.Mcp.exe", @"C:\old\other.exe",
+            @"C:\old:other\SharedGpt.Mcp.exe", @"C:\old.\SharedGpt.Mcp.exe", "C:\\a\u202eb\\SharedGpt.Mcp.exe"
+        }) Check(!LocalPath(path));
+        Check(StandardEntry(["[projects.'C:\\Users\\test']", "trust_level = 'trusted'", header, cmd, "", "[other]"], old));
+        foreach (var extra in new[] {
+            "required = true", "args = []", "enabled = false", "env = {}", "startup_timeout_sec = 2",
+            "[mcp_servers.shared-gpt-chat.env]", "[mcp_servers.'shared-gpt-chat'.options]", header,
+            "[mcp_servers.\"shared-gpt-\\u0063hat\".env]", "instructions = \"\"\""
+        }) Check(!StandardEntry([header, cmd, extra], old));
+        Check(!StandardEntry([header, cmd, "[other]", "[mcp_servers.shared-gpt-chat.env]"], old));
+        Check(!StandardEntry([header, cmd], old.Replace("Shared GPT", "Other")));
+        Check(!StandardEntry(["[mcp_servers.other]", cmd], old));
+        Check(!StandardEntry(["text = '''", header, cmd, "'''"], old));
+
+        string plain = JsonSerializer.Serialize(new
+        {
+            name = Server, enabled = true, disabled_reason = (string?)null,
+            transport = new { type = "stdio", command = old, args = Array.Empty<string>(), env = (string?)null,
+                env_vars = Array.Empty<string>(), cwd = (string?)null },
+            enabled_tools = (string?)null, disabled_tools = (string?)null,
+            startup_timeout_sec = (int?)null, tool_timeout_sec = (int?)null
+        });
+        Check(RegisteredPath(plain) == old);
+        foreach (string value in new[] {
+            "null", "{}", plain.Replace(Server, "not-ours"), plain.Replace("true", "false"),
+            plain.Replace("stdio", "http"), plain.Replace("[]", "[\"extra\"]"),
+            plain.Replace("\"env\":null", "\"env\":{}"), plain.Replace("\"cwd\":null", "\"cwd\":\"custom\""),
+            plain.Replace("\"enabled_tools\":null", "\"enabled_tools\":[]"),
+            plain.Replace("\"tool_timeout_sec\":null", "\"tool_timeout_sec\":3"),
+            plain.Insert(1, "\"enabled\":false,"), plain.Insert(1, "\"custom\":true,")
+        })
+        {
+            try { RegisteredPath(value); }
+            catch (ChatError) { continue; }
+            throw new Exception("Unexpected Codex entry accepted");
+        }
+        Console.WriteLine("OK Codex path, plain stdio, disabled, custom, foreign and hidden TOML options");
+    }
+
+    // Test only. The caller supplies the CLI and two copies of the release module in old/ and new/.
+    internal static async Task CheckIsolatedCli(string cli, string root)
+    {
+        string home = Path.Combine(root, "home");
+        string config = Path.Combine(home, "config.toml");
+        if (!Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(cli) ||
+            !Path.GetFileName(cli).Equals("codex.exe", StringComparison.OrdinalIgnoreCase) ||
+            Environment.GetEnvironmentVariable("CODEX_HOME") != home || Directory.EnumerateFileSystemEntries(home).Any())
+            throw new Exception("Expected an isolated empty CODEX_HOME and the Codex CLI");
+        string old = Path.Combine(root, "old", FileName);
+        string next = Path.Combine(root, "new", FileName);
+        if (await ConnectCore(cli, old, null) != null) throw new Exception("First connection requested migration");
+        string before = File.ReadAllText(config);
+        var proposed = await ConnectCore(cli, next, null);
+        if (proposed != new Move(old, next) || File.ReadAllText(config) != before)
+            throw new Exception("Proposal must not change the original configuration");
+
+        async Task Denied(Move consent, string expected)
+        {
+            try { await ConnectCore(cli, next, consent); }
+            catch (ChatError)
+            {
+                if (File.ReadAllText(config) != expected) throw new Exception("Declined move modified the config");
+                return;
+            }
+            throw new Exception("Unexpected migration");
+        }
+        await Denied(new Move(next, old), before);
+        string customized = before.Replace("[mcp_servers.shared-gpt-chat]", "[mcp_servers.shared-gpt-chat]\nrequired = true");
+        File.WriteAllText(config, customized);
+        await Denied(proposed!, customized);
+        File.WriteAllText(config, before);
+        if (await ConnectCore(cli, next, proposed) != null || await ConnectCore(cli, next, null) != null ||
+            !StandardEntry(File.ReadLines(config), next))
+            throw new Exception("Confirmed or repeat connection failed");
+        Console.WriteLine("OK isolated CLI first connect, consent, changed settings, migration and reconnect");
+    }
+}
