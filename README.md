@@ -1,55 +1,49 @@
 <p align="center">
-  <img src="docs/sharedgpt.svg" width="100%" alt="SharedGPT · Общий чат GPT — Send this file to John"/>
+  <img src="docs/sharedgpt.svg" width="100%" alt="SharedGPT for Windows. Invite-only chats and files up to 4 GiB."/>
 </p>
 
 <p align="center">
-  <strong>English</strong>　·　<a href="README.ru.md"><strong>Русский</strong></a>
+  <strong>English</strong> · <a href="README.ru.md">Русский</a>　|　<a href="https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/">Web app</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/wiki">Wiki</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/wiki/Screenshots">Screenshots</a>
 </p>
 
-# Shared GPT Chat for Windows
+Invite your team to a room with a code. Share messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
-Create a private room for your team, invite people with a code and share files up to **4 GiB**. Each person signs in with their own ChatGPT account. You choose which messages, answers and files to share. Your other ChatGPT conversations stay separate.
+<p align="center">
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip"><img src="docs/download.svg" width="300" alt="Download for Windows x64"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.4.0">v1.4.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip">SharedGPT-Windows-x64.zip</a>　·　53.8 MiB　·　<a href="docs/releases/SHA256SUMS.txt">SHA-256</a>
+</p>
 
-**[Download for Windows x64 ↗](https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip)**  ·  [Open the web app](https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/)  ·  [Read the Wiki](https://github.com/proff8282free0-hash/SharedGPT/wiki)  ·  [Release notes and SHA-256](https://github.com/proff8282free0-hash/SharedGPT/releases/latest)
+<p align="center">
+  <img src="docs/images/conversation-en.png" width="760" alt="Demo room on Windows. Emily sends a report privately to John via AI."/>
+</p>
 
-> **Version 1.4.0** · English and Russian · Independent project, unaffiliated with OpenAI. Both Windows executables are unsigned. Check the [ZIP checksum](docs/releases/SHA256SUMS.txt) before opening the app.
+## Start your first chat
 
-## Your first chat
+1. **Open the app.** Both executables are unsigned. Check the [ZIP checksum](docs/releases/SHA256SUMS.txt), extract all eight files together and run `Общий чат GPT.exe`. Select **English** if needed.
+2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
+3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
+4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
 
-1. **Sign in.** Extract the whole ZIP and start `Общий чат GPT.exe`. Select **English** if needed. Choose **Sign in with ChatGPT**, get the private 10-character code in your browser and enter it in the app.
-2. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Share only the **16-character invitation**. Others choose **Join with a code** and confirm the room name.
-3. **Choose who can read your message.** By default the room sees it. Select a member before attaching a file to send it privately.
+[Setup guide](https://github.com/proff8282free0-hash/SharedGPT/wiki/Quick-start) · [Troubleshooting](https://github.com/proff8282free0-hash/SharedGPT/wiki/Troubleshooting)
 
-[Step-by-step setup](https://github.com/proff8282free0-hash/SharedGPT/wiki/Quick-start) · [Screenshots](https://github.com/proff8282free0-hash/SharedGPT/wiki/Screenshots) · [Troubleshooting](https://github.com/proff8282free0-hash/SharedGPT/wiki/Troubleshooting)
+## Send a file from Classic or Codex
 
-## Share from Classic or Codex
+Open the room and choose **ChatGPT Classic and Codex**. Each member can connect their own Windows apps without creating a personal plugin.
 
-Open the room and choose **ChatGPT Classic and Codex**. Each person can connect their own apps. No personal plugin setup is required for the Windows panel.
-
-| What you want to send | What to type |
+| In your assistant | Try this |
 | --- | --- |
-| The file Classic just created | `Send this file to John` |
-| One file from several cards | `Send John file report.pdf` |
-| A short private message | `Send John: Ready` |
-| A local file with Codex | `Use shared-gpt-chat to send C:\Reports\week.pdf privately to John in Design.` |
+| Classic, once the download card appears | `Send this file to John` |
+| Classic, to share a specific file | `Send John file report.pdf` |
+| Codex, to send a local file | `Use shared-gpt-chat to send C:\Reports\week.pdf privately to John in Design.` |
 
-While **Commands in Classic** is on, the panel reads the active Classic input. Check the preview and press Enter. This sends the command without another click, even for pasted text. Check the **panel receipt** before trying again. Ambiguous names stop delivery. Codex asks you to verify local file transfers in Windows.
+With **Commands in Classic** on, the panel reads the active Classic input. Check the name and file in the preview **before pressing Enter**. Enter can send a pasted command immediately. Check the panel for delivery status before retrying. Codex asks you to confirm local file transfers in Windows.
 
-[Classic and Codex guide](https://github.com/proff8282free0-hash/SharedGPT/wiki/Classic-and-Codex) · [File limits and privacy](https://github.com/proff8282free0-hash/SharedGPT/wiki/Files-and-privacy)
+[Connect Classic and Codex](https://github.com/proff8282free0-hash/SharedGPT/wiki/Classic-and-Codex) · [Files and privacy](https://github.com/proff8282free0-hash/SharedGPT/wiki/Files-and-privacy)
 
-<details>
-<summary>Preview the Windows app</summary>
+## Before you share
 
-![Sign in to Shared GPT Chat in English](docs/images/sign-in-en.png)
+Invitations work for seven days unless replaced or revoked. Anyone who joins can read the shared history. Messages and files are stored on the server **without end-to-end encryption**. Keep codes and private content out of public bug reports.
 
-![A demonstration room with a private spreadsheet attachment, Russian interface](docs/images/conversation.png)
+[Ask a question](https://github.com/proff8282free0-hash/SharedGPT/discussions) · [Report a bug](https://github.com/proff8282free0-hash/SharedGPT/issues/new/choose) · [Explore the source](docs/Project.md)
 
-</details>
-
-## Privacy and support
-
-The service stores chat history and files on the server. **There is no end-to-end encryption.** Anyone with an active invitation can sign in, join and read the shared history. Never publish invitation codes, sign-in codes or private content in bug reports.
-
-[Ask a question](https://github.com/proff8282free0-hash/SharedGPT/discussions) · [Report a bug](https://github.com/proff8282free0-hash/SharedGPT/issues/new/choose) · [Inspect the source](docs/Project.md) · [Source terms](NOTICE.md)
-
-Source is published for inspection. No license to reuse the project's original source code is granted. Third-party notices remain in effect.
+SharedGPT is an independent project, unaffiliated with OpenAI. The original source is available for inspection. No license to reuse it is granted. [Source terms and third-party notices](NOTICE.md)
