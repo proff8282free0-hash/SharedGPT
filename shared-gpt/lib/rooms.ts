@@ -75,7 +75,16 @@ export function settingsFor(room: RoomAccess) {
 // These are independent write permissions. A personal task with an attachment
 // requires direct + ai + files even if submitted through the legacy chat API.
 export function authorizeDelivery(room: RoomAccess, recipient: string | null, text: string, source: Source, file: boolean) {
-  const task = /^\s*\[SharedGPT:(?:Codex|Classic)\]/i.test(text);
+  const help = /^\s*\[SharedGPT:Help\]/i.test(text);
+  if (help && (file || !/^\[SharedGPT:Help\]\r?\n/.test(text) ||
+      !text.slice(text.indexOf("\n") + 1).trim() || /[\u202A-\u202E\u2066-\u2069\p{Cs}]/u.test(text) ||
+      Array.from(text).some(ch => {
+        const n = ch.charCodeAt(0);
+        return (n < 32 && !"\t\n\r".includes(ch)) || (n >= 127 && n < 160);
+      }))) {
+    throw new ApiError(400, "Для заявки на помощь укажите [SharedGPT:Help] на первой строке и опишите проблему ниже. Файлы не допускаются.");
+  }
+  const task = help || /^\s*\[SharedGPT:(?:Codex|Classic)\]/i.test(text);
   if (task && !recipient) throw new ApiError(400, "Для задания ИИ выберите одного получателя.");
   const p = room.permissions;
   if (!(recipient ? p.direct : p.post) || (file && !p.files) || ((source === "ai" || task) && !p.ai))

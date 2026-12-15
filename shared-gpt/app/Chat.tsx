@@ -3,22 +3,27 @@ import {useLanguage, LanguagePicker} from "./Language";
 import {translateError} from "./labels";
 import {EmojiTray, RoomEditor} from "./RoomEditor";
 import {checkTaskFile, messageLimit, sendRestriction, splitTask, taskHeader, taskModels, type RoomSettings} from "./roomControls";
-import {useEffect,useEffectEvent,useRef,useState, type ClipboardEvent, type ReactNode} from "react";
+import {ChatImage} from "./ChatImage";
+import {eligiblePng, visibleTo} from "./chatImages";
+import {editable, MessageEditor, type ChatMessage as Msg} from "./MessageEditor";
+import {useCallback,useEffect,useEffectEvent,useRef,useState, type ClipboardEvent, type ReactNode} from "react";
 import Image from "next/image";
+import {Pencil, Trash2} from "lucide-react";
 import {discard, MAX_FILE_BYTES, upload, type Checkpoint, type Progress} from "./transfer";
 import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Download, FileText, FolderLock, KeyRound, LockKeyhole, LogOut, Menu, MessageCircle, Monitor, Paperclip, Plus, Search, Send, Settings2, Smile, Sparkles, UserRoundPlus, Users, X} from "lucide-react";
 
 type User={id:string,name:string};
 type Room=User & {ownerId:string,isVault?:true,settings?:RoomSettings};
 type Doc={id:string,name:string,size:number};
-type Msg={id:string,senderId:string,recipientId:string|null,text:string,createdAt:number,file:Doc|null,source:"chat"|"ai"};
-type History={members:User[],messages:Msg[],more:boolean,settings?:RoomSettings};
-type Dialog="create"|"join"|"invite"|"people"|"device"|"ai"|"classic"|"confirm"|"assignment"|"manage"|"emoji"|"";
+type History={members:User[],messages:Msg[],more:boolean,settings?:RoomSettings,changesVersion:number};
+type Dialog="create"|"join"|"invite"|"people"|"device"|"ai"|"classic"|"confirm"|"assignment"|"manage"|"emoji"|"editMessage"|"deleteMessage"|"";
 type Props={signed:boolean,signIn:string,signOut:string,desktop:boolean,classic:boolean,join:string};
 
-async function api<T>(action:string,value:Record<string,unknown>={}):Promise<T>{
-  const r=await fetch("/api/chat",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...value}),signal:AbortSignal.timeout(30000)});
-  if(r.status===401)throw new Error("Сеанс завершён. Обновите страницу для входа.")
+async function api<T>(action:string,value:Record<string,unknown>={},viewer?:string,endpoint:"/api/chat"|"/api/messages"="/api/chat"):Promise<T>{
+  const headers=new Headers({"Content-Type":"application/json"});
+  if(viewer)headers.set("X-SharedGPT-Viewer",encodeURIComponent(viewer));
+  const r=await fetch(endpoint,{method:"POST",cache:"no-store",headers,body:JSON.stringify({action,...value}),signal:AbortSignal.timeout(30000)});
+  if(r.status===401)throw Object.assign(new Error("Сеанс завершён. Обновите страницу для входа."),{status:401});
   const data=await r.json().catch(()=>({error:"Нет ответа сервера. Попробуйте ещё раз."})) as T & {error?:string};
   if(!r.ok||data.error)throw Object.assign(new Error(data.error||"Ошибка сервера"),{status:r.status});
   return data;
@@ -238,6 +243,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[syncError,setSyncError]=useState(""),[copied,setCopied]=useState(false),[nav,setNav]=useState(false);
   const timeline=useRef<HTMLDivElement>(null),fileInput=useRef<HTMLInputElement>(null),box=useRef<HTMLTextAreaElement>(null);
   const feed=useRef<Msg[]>([]);useEffect(()=>{feed.current=msgs},[msgs]);
+  const historyEpoch=useRef(0),changesVersion=useRef(0);
   const request=useRef(""),active=useRef(""),drafts=useRef(new Map<string,{text:string,to:string,file?:File,requestId:string}>());
   const controller=useRef<AbortController|null>(null), checkpoints=useRef(new Map<string,Checkpoint>());
   const [progress,setProgress]=useState<Progress>();
@@ -257,6 +263,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
   }
   function attach(chosen:File){
     if(room?.settings?.permissions.files===false){setError("Владелец отключил для вас отправку файлов.");return}
+    if(room?.settings&&splitTask(text).model==="Help"){setError("К заявке на помощь нельзя прикрепить файл.");return}
     if(file){setError("Сначала уберите прикреплённый файл.");return}
     if(chosen.size>MAX_FILE_BYTES||!chosen.size){setError("Выберите непустой файл до 4 ГиБ.");return}
     editDraft();setFile(chosen);setError("");
@@ -293,7 +300,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     active.current="";controller.current?.abort();editDraft();
     setRoom(undefined);setReady(false);setMsgs([]);setMembers([]);setMore(false);
     setFile(undefined);setText("");setTo("");setSyncError("");setInvitation(undefined);
-    setDialog(old=>["manage","people","emoji","invite"].includes(old)?"":old);
+    setDialog(old=>["manage","people","emoji","invite","editMessage","deleteMessage","assignment"].includes(old)?"":old);
     setError(deleted?"":"Чат удалён или недоступен.");
   }
   const onRoomLost=useEffectEvent(forgetRoom);
@@ -320,28 +327,52 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
       .catch(e=>{if(!cancelled)setError(err(e))});
     return ()=>{cancelled=true};
   },[signed]);
-  const rid=room?.id;
+  const rid=room?.id,viewer=me?.id;
+  const historyReplaced=useEffectEvent((messages:Msg[])=>{
+    if(assignment&&!messages.some(m=>m.file?.id===assignment.id)){
+      setAssignment(undefined);setAssigned("");
+      if(dialog==="assignment"){setDialog("");setError("Сообщение недоступно.")}
+    }
+  });
+  const expireSession=useCallback(()=>{
+    // Never mix the old history or its private canvases with a new account.
+    active.current="";controller.current?.abort();drafts.current.clear();
+    setMe(undefined);setRoom(undefined);setRooms([]);setMembers([]);setMsgs([]);
+    setFile(undefined);setText("");setTo("");setDialog("");setReady(false);
+    setError("Сеанс завершён. Обновите страницу для входа.");
+  },[]);
   useEffect(()=>{
-    if(!rid)return;
+    if(!rid||!viewer)return;
     let cancelled=false,running=false,first=true;
     async function update(){
       if(running||cancelled||document.hidden)return;
       running=true;try{
-        const h=await api<History>("history",{roomId:rid});if(cancelled||active.current!==rid)return;
+        const epoch=historyEpoch.current;
+        const h=await api<History>("history",{roomId:rid},viewer);
+        if(cancelled||active.current!==rid||epoch!==historyEpoch.current)return;
         if(h.settings&&rid)applySettings(rid,h.settings);
         const el=timeline.current,scroll=first||!el||el.scrollHeight-el.scrollTop-el.clientHeight<110;
-        const initial=first;setMembers(h.members);setMsgs(old=>{
-          if(initial||!old.length)return h.messages;
+        // A deletion can remove the last visible row or one on an older page.
+        // Reset the whole window in either case and invalidate in-flight pages.
+        const replaced=first||h.changesVersion!==changesVersion.current;
+        if(replaced){
+          changesVersion.current=h.changesVersion;
+          historyEpoch.current++;
+          historyReplaced(h.messages);
+        }
+        setMembers(h.members);setMsgs(old=>{
+          if(replaced||!old.length)return h.messages;
           if(!h.messages.length)return old;
           const i=old.findIndex(x=>x.id===h.messages[0].id);
           if(i<0)return h.messages;
           const added=old.slice(i+h.messages.length);
           return [...old.slice(0,i),...h.messages,...added];
         });
-        if(initial||(h.messages.length&&!feed.current.some(x=>x.id===h.messages[0].id)))setMore(h.more);setReady(true);setSyncError("");first=false;
+        if(replaced||(h.messages.length&&!feed.current.some(x=>x.id===h.messages[0].id)))setMore(h.more);setReady(true);setSyncError("");first=false;
         if(scroll)requestAnimationFrame(()=>{if(el)el.scrollTop=el.scrollHeight});
       }catch(e){
         if(cancelled)return;
+        if(e instanceof Error&&"status" in e&&e.status===401){expireSession();return}
         if(rid&&e instanceof Error&&"status" in e&&e.status===403&&e.message==="Нет доступа к этому чату."){
           onRoomLost(rid);return;
         }
@@ -354,7 +385,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     void update();const t=setInterval(update,4000);document.addEventListener("visibilitychange",update);
     window.addEventListener("shared-gpt-sent",sent);
     return ()=>{cancelled=true;clearInterval(t);document.removeEventListener("visibilitychange",update);window.removeEventListener("shared-gpt-sent",sent)}
-  },[rid]);
+  },[rid,viewer,expireSession]);
 
   async function run(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError("");try{await fn()}catch(e){report(e)}finally{setBusy(false)}}
   async function preview(raw:string){
@@ -421,10 +452,40 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
   const warning=error?<div className="warning" role="alert"><CircleAlert/>{translateError(locale,error)}<button aria-label={t("Скрыть ошибку")} className="icon" onClick={()=>setError("")}><X/></button></div>:null;
   const settings=room?.settings,rights=settings?.permissions;
   const privateAllowed=rights?.direct!==false;
-  const filesAllowed=rights?.files!==false;
-  const blocked=settings?sendRestriction(settings,to,text,file):"";
   const {model,body}=settings?splitTask(text):{model:"",body:text};
+  const blocked=model==="Help"&&file?"Уберите вложение, чтобы отправить заявку на помощь.":settings?sendRestriction(settings,to,text,file):"";
+  const filesAllowed=rights?.files!==false&&model!=="Help";
   const prefix=taskHeader(model);
+  const targetMessage=(dialog==="editMessage"||dialog==="deleteMessage")?msgs.find(m=>m.id===value&&m.senderId===me?.id):undefined;
+  function saveMessage(expectedRevision:number,content?:string){
+    if(!targetMessage||!rid||!viewer||expectedRevision!==targetMessage.revision)return;
+    const removing=dialog==="deleteMessage";
+    if(!removing&&(!editable(targetMessage,settings)||content===undefined||/\[SharedGPT:/i.test(content)))return;
+    void run(async()=>{
+      const request={roomId:rid,messageId:targetMessage.id,expectedRevision};
+      try{
+        const result=removing
+          ? await api<{ok:true}>("delete",request,viewer,"/api/messages")
+          : await api<{message:Msg}>("edit",{...request,text:content},viewer,"/api/messages");
+        if(active.current!==rid)return;
+        historyEpoch.current++;
+        if("message" in result){
+          const next=result.message;
+          if(next.id!==targetMessage.id||next.senderId!==viewer||next.recipientId!==targetMessage.recipientId||
+             next.revision<=expectedRevision)throw Error("Сообщение изменилось. Обновите переписку.");
+          setMsgs(old=>old.map(m=>m.id===next.id&&m.revision<next.revision?next:m));
+        }else{
+          if(!result.ok)throw Error("Ошибка сервера");
+          setMsgs(old=>old.filter(m=>m.id!==targetMessage.id));
+          if(targetMessage.file){setAssigned("");setAssignment(undefined)}
+        }
+        open("");
+      }catch(e){
+        if(e instanceof Error&&"status" in e&&e.status===401){expireSession();return}
+        throw e;
+      }
+    })
+  }
   function changeModel(next:string){
     const nextText=taskHeader(next)+body;
     if(nextText.length>messageLimit){setError("Сократите сообщение до 12 000 символов.");return}
@@ -482,9 +543,13 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
      <>
        <div ref={timeline} className="timeline">
        {more&&<button className="soft earlier" disabled={busy} onClick={()=>run(async()=>{
-          const el=timeline.current!,h=el.scrollHeight;
-          const page=await api<History>("history",{roomId:rid,before:msgs[0].id});
-          if(active.current!==rid)return;
+          const el=timeline.current!,h=el.scrollHeight,epoch=historyEpoch.current;
+          const page=await api<History>("history",{roomId:rid,before:msgs[0].id},me.id);
+          if(active.current!==rid||epoch!==historyEpoch.current)return;
+          if(page.changesVersion!==changesVersion.current){
+            window.dispatchEvent(new CustomEvent("shared-gpt-sent",{detail:{roomId:rid}}));
+            return;
+          }
           setMsgs(old=>[...page.messages,...old]);setMore(page.more);requestAnimationFrame(()=>{el.scrollTop+=el.scrollHeight-h})
        })}>{t("Показать предыдущие")}</button>}
        {!msgs.length&&(room.isVault?<div className="empty"><span className="bigIcon"><FolderLock/></span>
@@ -494,6 +559,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        <div className="empty"><span className="bigIcon"><MessageCircle/></span><h2>{ready?t("Начало переписки"):t("Загружаем сообщения…")}</h2>
        {ready&&<p>{members.length<2?t("Пригласите друзей по коду или напишите первое сообщение."):t("Отправьте первое сообщение или прикрепите файл.")}</p>}</div>)}
        {msgs.map((m,i)=>{
+        if(!visibleTo(me.id,m.senderId,m.recipientId))return null;
         const mine=m.senderId===me.id;
         const task=m.recipientId?splitTask(m.text):null;
         return <div key={m.id}>{(!i||day(m.createdAt)!==day(msgs[i-1].createdAt))&&<div className="date">{day(m.createdAt)}</div>}
@@ -503,10 +569,19 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
           <div className="meta"><b>{mine?t("Вы"):name(m.senderId)}</b>
            {m.recipientId&&<span><LockKeyhole/>{mine?t("Для ")+name(m.recipientId):t("Лично вам")}</span>}
            {m.source==="ai"&&<span><Sparkles/>{t("ИИ")}</span>}
-           {task?.model&&<span><Sparkles/>{t("Задание для ")}{task.model}</span>}
-           <time>{new Date(m.createdAt).toLocaleTimeString(format,{hour:"2-digit",minute:"2-digit"})}</time>
+           {task?.model&&<span><Sparkles/>{task.model==="Help"?t("Помощь на ПК"):t("Задание для ")+task.model}</span>}
+           <time>{m.editedAt&&<span title={new Date(m.editedAt).toLocaleString(format)}>{t("изменено")} </span>}{new Date(m.createdAt).toLocaleTimeString(format,{hour:"2-digit",minute:"2-digit"})}</time>
+           {mine&&Number.isSafeInteger(m.revision)&&<div className="message-tools">
+             {editable(m,settings)&&<button disabled={busy} title={t("Изменить сообщение")} aria-label={t("Изменить сообщение")}
+               onClick={()=>{open("editMessage");setValue(m.id)}}><Pencil/></button>}
+             <button disabled={busy} title={t("Удалить сообщение")} aria-label={t("Удалить сообщение")}
+               onClick={()=>{open("deleteMessage");setValue(m.id)}}><Trash2/></button>
+           </div>}
           </div>
           {m.text&&<div className="body">{task?.body||m.text}</div>}
+          {task?.model==="Help"&&!mine&&<small className="help-note">{t("Эту заявку можно подтвердить только в приложении для Windows.")}</small>}
+          {!room.isVault&&m.file&&eligiblePng(m.file)&&<ChatImage key={JSON.stringify([me.id,room.id,m.file.id])}
+            file={m.file} viewer={me.id} expire={expireSession}/>}
           {m.file&&<a className="doc" href={"/api/files?fileId="+encodeURIComponent(m.file.id)} download={m.file.name} aria-label={t("Скачать ")+m.file.name+", "+size(m.file.size)}><FileText/><span>{m.file.name}<small>{size(m.file.size)}</small></span><Download/></a>}
           {room.isVault&&m.file&&<div className="vault-send">
             <button disabled={busy} onClick={()=>{setAssignment(m.file!);setAssigned("");open("assignment")}}><Sparkles/>{t("Поручение для ИИ")}</button>
@@ -527,11 +602,11 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
           {(model||(to&&privateAllowed&&rights?.ai))&&<label className="task-choice">
             <Sparkles/><select disabled={busy||!ready} value={model} aria-label={t("Задание ИИ")} onChange={e=>changeModel(e.target.value)}>
               <option value="">{t("Без задания ИИ")}</option>
-              {taskModels.map(target=><option key={target} value={target} disabled={!to||!privateAllowed||!rights?.ai}>{t("Задание для ")}{target}</option>)}
+              {taskModels.map(target=><option key={target} value={target} disabled={!to||!privateAllowed||!rights?.ai}>{target==="Help"?t("Помощь на ПК"):t("Задание для ")+target}</option>)}
             </select><ChevronDown/>
           </label>}
         </div>}
-        {model&&<small className="task-hint">{t("Передача задания ИИ зависит от разрешений получателя.")}</small>}
+        {model&&<small className="task-hint">{model==="Help"?t("Только текст. Каждую заявку получатель подтверждает отдельно в приложении для Windows."):t("Передача задания ИИ зависит от разрешений получателя.")}</small>}
         {blocked&&<small className="room-denied" role="status"><LockKeyhole/>{t(blocked)}</small>}
         {file&&<div className="attachment" key={room.id} aria-live="polite"><AttachmentIcon file={file}/><span className="truncate" title={file.name}>{file.name}</span><span>{size(file.size)}</span>{!progress&&<button className="icon" disabled={busy} aria-label={t("Убрать файл")} onClick={removeFile}><X/></button>}</div>}
         {progress&&file&&<FileProgress state={progress} total={file.size} cancel={cancelUpload}/>}
@@ -540,16 +615,19 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
            const chosen=e.target.files?.[0];e.target.value="";
            if(chosen)attach(chosen);
          }}/>
-         <button className="icon" title={!filesAllowed?t("Владелец отключил для вас отправку файлов."):file?t("Сначала уберите прикреплённый файл."):model?t("Для задания подойдёт текстовый файл TXT, MD, JSON или CSV в UTF-8 до 32 КиБ."):t("Прикрепить файл до 4 ГиБ")} aria-label={t("Прикрепить файл")} disabled={busy||!!file||!filesAllowed} onClick={()=>fileInput.current?.click()}><Paperclip/></button>
+         <button className="icon" title={model==="Help"?t("К заявке на помощь нельзя прикрепить файл."):!filesAllowed?t("Владелец отключил для вас отправку файлов."):file?t("Сначала уберите прикреплённый файл."):model?t("Для задания подойдёт текстовый файл TXT, MD, JSON или CSV в UTF-8 до 32 КиБ."):t("Прикрепить файл до 4 ГиБ")} aria-label={t("Прикрепить файл")} disabled={busy||!!file||!filesAllowed} onClick={()=>fileInput.current?.click()}><Paperclip/></button>
          {!room.isVault&&<button className="icon" title={t("Эмодзи")} aria-label={t("Эмодзи")} disabled={busy||!ready} onClick={()=>open("emoji")}><Smile/></button>}
-         <textarea rows={1} ref={box} value={body} title={t("Вставьте текст или скриншот (Ctrl+V)")} placeholder={room.isVault?t("Подпись или заметка…"):model?t("Опишите задание…"):file?t("Подпись к файлу…"):to?t("Личное сообщение…"):t("Напишите сообщение…")} maxLength={messageLimit-prefix.length} disabled={busy} onPaste={paste} onChange={e=>{editDraft();setText(prefix+e.target.value)}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
+         <textarea rows={1} ref={box} value={body} title={model==="Help"?t("Опишите, какая помощь нужна."):t("Вставьте текст или скриншот (Ctrl+V)")} placeholder={room.isVault?t("Подпись или заметка…"):model==="Help"?t("Опишите проблему…"):model?t("Опишите задание…"):file?t("Подпись к файлу…"):to?t("Личное сообщение…"):t("Напишите сообщение…")} maxLength={messageLimit-prefix.length} disabled={busy} onPaste={paste} onChange={e=>{editDraft();setText(prefix+e.target.value)}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send()}}}/>
          <button className={room.isVault?"primary save-file":"primary send"} aria-label={room.isVault?t("Сохранить"):t("Отправить")} disabled={!ready||busy||!!blocked||(!text.trim()&&!file)} onClick={send}>{room.isVault?t("Сохранить"):<Send/>}</button>
         </div>
        </div>
      </>}
    </section>
-   {dialog&&<Pop title={({create:t("Новый чат"),join:t("Войти по коду"),invite:t("Пригласить в чат"),people:t("Участники чата"),confirm:t("Приглашение в чат"),device:t("Вход на компьютере"),ai:t("ChatGPT и Codex"),classic:t("Личный плагин Classic"),assignment:t("Поручение для ИИ"),manage:t("Настройки чата"),emoji:t("Эмодзи")})[dialog]} close={close}>
+   {dialog&&<Pop title={({create:t("Новый чат"),join:t("Войти по коду"),invite:t("Пригласить в чат"),people:t("Участники чата"),confirm:t("Приглашение в чат"),device:t("Вход на компьютере"),ai:t("ChatGPT и Codex"),classic:t("Личный плагин Classic"),assignment:t("Поручение для ИИ"),manage:t("Настройки чата"),emoji:t("Эмодзи"),editMessage:t("Изменить сообщение"),deleteMessage:t("Удалить сообщение")})[dialog]} close={close}>
      {warning}
+     {(dialog==="editMessage"||dialog==="deleteMessage")&&(targetMessage?
+       <MessageEditor key={targetMessage.id} message={targetMessage} settings={settings} removing={dialog==="deleteMessage"}
+          busy={busy} close={close} save={saveMessage}/>:<p role="status">{t("Сообщение недоступно.")}</p>)}
      {dialog==="emoji"&&room&&!room.isVault&&<EmojiTray emojis={settings?.emojis??[]} choose={addEmoji}/>}
      {dialog==="manage"&&room&&room.ownerId===me.id&&settings?.defaults&&<RoomEditor
        settings={settings} members={members.filter(u=>u.id!==room.ownerId)} busy={busy} close={close}

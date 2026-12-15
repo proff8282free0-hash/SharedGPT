@@ -15,6 +15,7 @@ public partial class MainWindow
     private void Dialog(string title, string info, string? action = null, Func<Task>? submit = null, int maxLength = 0,
                         string? alternate = null, Func<Task>? secondary = null)
     {
+        CloseChatImage();
         activePoll?.Cancel();
         DialogTitle.Text = title;
         DialogInfo.Text = info;
@@ -52,6 +53,7 @@ public partial class MainWindow
 
     private void Dismiss()
     {
+        CloseChatImage();
         Shade.Visibility = Visibility.Collapsed;
         Entry.Clear();
         People.Children.Clear();

@@ -12,7 +12,8 @@ internal static partial class CodexSetup
 {
     // Match the publisher as well as the app name. Ignore the current directory and PATH.
     private const string Family = "OpenAI.Codex_2p2nqsd0c76g0";
-    private const string BridgeHash = "5B39E49E3878EEDF6EDB9859220AE96CADABAEDB6B3C4D81662CB87508887EC2";
+    private const string BridgeHash = "3AAE188FA5FAF4C5F46E4766FB9710A4438270B6BDB6BE0F931874124E2BB12F";
+    private const string PreviousBridgeHash = "5B39E49E3878EEDF6EDB9859220AE96CADABAEDB6B3C4D81662CB87508887EC2";
     private const int MoreSpace = 122;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -48,7 +49,11 @@ internal static partial class CodexSetup
         return null;
     }
 
-    internal static bool Verified(Stream file) => Convert.ToHexString(SHA256.HashData(file)) == BridgeHash;
+    internal static bool Verified(Stream file, bool previous = false)
+    {
+        string digest = Convert.ToHexString(SHA256.HashData(file));
+        return digest == BridgeHash || (previous && digest == PreviousBridgeHash);
+    }
 
     private const string Server = "shared-gpt-chat";
     private const string FileName = "SharedGpt.Mcp.exe";
@@ -155,7 +160,7 @@ internal static partial class CodexSetup
             var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             try
             {
-                if (stream.Length <= 1024 * 1024 && Verified(stream)) return stream;
+                if (stream.Length <= 1024 * 1024 && Verified(stream, previous)) return stream;
                 if (previous) throw Custom();
                 throw new ChatError(L.Pick("Версия модуля Codex отличается. Переустановите программу из одного комплекта.",
                     "The Codex module does not match this app. Reinstall both files from the same package."));

@@ -13,29 +13,114 @@ public partial class MainWindow
     private void OnSettings(object sender, RoutedEventArgs e)
     {
         if (closed || working || transfer != null || classicJob != null || TutorialOpen || Shade.IsVisible) return;
-        var dialog = new SettingsWindow(this, preferences);
-        if (dialog.ShowDialog() != true) return;
-        preferences = dialog.Edited;
-        ApplySettings();
+        var dialog = CreateSettingsDialog();
+        if (dialog.ShowDialog() == true && dialog.OpenUpdates) OnUpdates(this, e);
     }
+
+    private SettingsWindow CreateSettingsDialog()
+    {
+        var saved = preferences;
+        // Room tints also depend on DarkTheme. Preview only the theme, never pending key or voice edits.
+        var preview = saved.Copy();
+        var dialog = new SettingsWindow(this, saved, theme =>
+        {
+            preview.Theme = theme;
+            preferences = theme == saved.Theme ? saved : preview;
+            ((ThemePalette)FindResource("ThemeColors")).Apply(theme);
+            ApplyRoomTheme();
+        });
+        dialog.Closed += (_, _) =>
+        {
+            preferences = dialog.Committed;
+            ApplySettings();
+        };
+        return dialog;
+    }
+
+#if SHARED_GPT_SMOKE
+    // Exercise WPF controls and the real brush bindings without displaying a modal window.
+    private void CheckThemePreview()
+    {
+        string path = ClientSettings.FilePath;
+        if (!Path.GetFullPath(path).StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Theme preview needs an isolated smoke profile");
+        byte[] previousFile = File.ReadAllBytes(path);
+        var previousSettings = preferences;
+        string draft = Draft.Text;
+        try
+        {
+            var original = preferences.Copy();
+            original.SwapComposerKeys(ChatAction.NewLine, ChatAction.Send);
+            original.TranscribeVoice = !original.TranscribeVoice;
+            original.Save();
+            byte[] baseline = File.ReadAllBytes(path);
+            preferences = original;
+            ApplySettings();
+            Draft.Text = "Unsaved draft";
+            var surface = (SolidColorBrush)Color("Surface");
+            var before = surface.Color;
+            var dark = new ThemePalette();
+            dark.Apply(AppTheme.Dark);
+            var cancel = CreateSettingsDialog();
+            cancel.ClickTheme(AppTheme.Lagoon);
+            cancel.ClickTheme(AppTheme.Dark);
+            if (!DarkTheme || surface.Color != dark.Surface ||
+                ((SolidColorBrush)cancel.Background).Color != dark.Surface ||
+                ((SolidColorBrush)cancel.Foreground).Color != dark.Ink ||
+                ((SolidColorBrush)Background).Color != dark.Surface || !baseline.SequenceEqual(File.ReadAllBytes(path)))
+                throw new Exception("Theme did not preview across windows or saved prematurely");
+            cancel.Close();
+            if (preferences != original || surface.Color != before || !baseline.SequenceEqual(File.ReadAllBytes(path)))
+                throw new Exception("Closing settings did not restore the previous palette");
+
+            var save = CreateSettingsDialog();
+            save.ClickTheme(AppTheme.Lagoon);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (save.TrySavePreview() || surface.Color != before)
+                    throw new Exception("A failed write retained the preview");
+            if (!baseline.SequenceEqual(File.ReadAllBytes(path))) throw new Exception("Failed save changed preferences");
+            save.ClickTheme(AppTheme.Lagoon);
+            if (!save.TrySavePreview()) throw new Exception("Could not save preview");
+            save.Close();
+            var stored = ClientSettings.Load();
+            if (preferences.Theme != AppTheme.Lagoon || stored.Theme != AppTheme.Lagoon ||
+                stored.TranscribeVoice != original.TranscribeVoice ||
+                original.Shortcuts.Any(pair => stored.Shortcuts[pair.Key] != pair.Value) || Draft.Text != "Unsaved draft")
+                throw new Exception("Theme save lost draft, shortcuts or voice preference");
+            Console.WriteLine("OK live WPF theme preview, cancellation, locked preferences, save and draft preservation");
+        }
+        finally
+        {
+            Draft.Text = draft;
+            preferences = previousSettings;
+            ApplySettings();
+            File.WriteAllBytes(path, previousFile);
+        }
+    }
+#endif
 }
 
 internal sealed class SettingsWindow : Window
 {
-    internal ClientSettings Edited { get; private set; }
+    internal ClientSettings Committed { get; private set; }
+    private ClientSettings Edited { get; set; }
+    internal bool OpenUpdates { get; private set; }
 
     private readonly Dictionary<AppTheme, (Button Button, TextBlock Caption)> themes = [];
     private readonly Dictionary<ChatAction, Button> keys = [];
     private readonly TextBlock feedback = new() { FontSize = 13, Margin = new Thickness(0, 0, 0, 10) };
     private readonly CheckBox transcribe = new() { VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly Action<AppTheme> previewTheme;
     private ChatAction? capturing;
 
     private Brush Paint(string name) => (Brush)FindResource(name);
 
-    internal SettingsWindow(Window owner, ClientSettings current)
+    internal SettingsWindow(Window owner, ClientSettings current, Action<AppTheme> previewTheme)
     {
+        Committed = current;
+        this.previewTheme = previewTheme;
         Edited = current.Copy();
-        Owner = owner;
+        if (owner.IsLoaded) Owner = owner;
         Language = owner.Language;
         Icon = owner.Icon;
         FontFamily = owner.FontFamily;
@@ -83,13 +168,39 @@ internal sealed class SettingsWindow : Window
         var body = new StackPanel { Margin = new Thickness(24, 0, 24, 4) };
         layout.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body });
         Content = layout;
-        body.Children.Add(Heading(L.Pick("Тема приложения", "App theme")));
+        var heading = new DockPanel();
+        var updates = new Button
+        {
+            Style = (Style)FindResource("Soft"), Content = L.Pick("Обновления", "Updates"),
+            Margin = new Thickness(8, 11, 0, 5), MinHeight = 30, Padding = new Thickness(12, 4, 12, 4)
+        };
+        updates.Click += (_, _) =>
+        {
+            Edited.TranscribeVoice = transcribe.IsChecked == true;
+            bool changed = Edited.Theme != current.Theme || Edited.TranscribeVoice != current.TranscribeVoice ||
+                Edited.Shortcuts.Any(pair => current.Shortcuts[pair.Key] != pair.Value);
+            if (changed && (MessageBox.Show(this, L.Pick("Сохранить изменения и перейти к обновлениям?",
+                    "Save changes and open updates?"), Title, MessageBoxButton.OKCancel,
+                    MessageBoxImage.Question) != MessageBoxResult.OK || !SaveChanges())) return;
+            OpenUpdates = true;
+            DialogResult = true;
+        };
+        DockPanel.SetDock(updates, Dock.Right);
+        heading.Children.Add(updates);
+        heading.Children.Add(Heading(L.Pick("Тема приложения", "App theme")));
+        body.Children.Add(heading);
         var picker = new UniformGrid { Columns = 3, Margin = new Thickness(-4, 0, -4, 0) };
         body.Children.Add(picker);
         foreach (var theme in Enum.GetValues<AppTheme>())
         {
             picker.Children.Add(ThemeButton(theme));
         }
+        body.Children.Add(new TextBlock
+        {
+            Text = L.Pick("Предпросмотр действует до закрытия настроек. Нажмите «Сохранить», чтобы оставить тему.",
+                "Preview the theme across the app. Select Save to keep it."),
+            Style = (Style)FindResource("Small"), Margin = new Thickness(0, 6, 0, 0)
+        });
 
         body.Children.Add(Heading(L.Pick("Голосовые сообщения", "Voice messages")));
         string caption = L.Pick("Расшифровывать голосовые сообщения на этом компьютере",
@@ -101,11 +212,11 @@ internal sealed class SettingsWindow : Window
         body.Children.Add(Heading(L.Pick("Сочетания клавиш", "Keyboard shortcuts")));
         body.Children.Add(new TextBlock
         {
-            Text = L.Pick("Нажмите на сочетание и введите новое. Shift+Enter добавляет строку, F5 обновляет чат.",
-                "Select a shortcut and press new keys. Shift+Enter adds a line. F5 refreshes the chat."),
+            Text = L.Pick("Нажмите на сочетание и введите новое. F5 обновляет чат.",
+                "Select a shortcut and press new keys. F5 refreshes the chat."),
             Style = (Style)FindResource("Small"), Margin = new Thickness(0, 0, 0, 7)
         });
-        foreach (var action in Enum.GetValues<ChatAction>())
+        foreach (var action in Enum.GetValues<ChatAction>().OrderBy(a => a == ChatAction.Send ? 0 : a == ChatAction.NewLine ? 1 : 2))
         {
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
             var key = new Button { Style = (Style)FindResource("Soft"), Width = 160, Padding = new Thickness(4) };
@@ -119,9 +230,9 @@ internal sealed class SettingsWindow : Window
                 key.Focus();
                 capturing = action;
                 key.Content = L.Pick("Нажмите клавиши", "Press keys");
-                feedback.Text = action == ChatAction.Send
-                    ? L.Pick("Enter, Ctrl+Enter или Ctrl с буквой. Esc отменяет ввод.",
-                        "Use Enter, Ctrl+Enter or Ctrl with a letter. Esc cancels.")
+                feedback.Text = action is ChatAction.Send or ChatAction.NewLine
+                    ? L.Pick("Enter, Shift+Enter, Ctrl+Enter или Ctrl с буквой. Esc отменяет ввод.",
+                        "Use Enter, Shift+Enter, Ctrl+Enter or Ctrl with a letter. Esc cancels.")
                     : L.Pick("Ctrl или Ctrl+Shift с буквой или цифрой, F1–F12 кроме F5. Esc отменяет ввод.",
                         "Use Ctrl or Ctrl+Shift with a letter or digit, or F1–F12 except F5. Esc cancels.");
             };
@@ -175,6 +286,7 @@ internal sealed class SettingsWindow : Window
 
     private void RefreshTheme()
     {
+        previewTheme(Edited.Theme);
         foreach (var (theme, card) in themes)
         {
             var (button, caption) = card;
@@ -191,6 +303,7 @@ internal sealed class SettingsWindow : Window
     private static string ActionName(ChatAction action) => action switch
     {
         ChatAction.Send => L.Pick("Отправить сообщение", "Send message"),
+        ChatAction.NewLine => L.Pick("Новая строка", "New line"),
         ChatAction.Paste => L.Pick("Вставить в сообщение", "Paste into message"),
         ChatAction.Tutorial => L.Pick("Открыть обучение", "Open tutorial"),
         ChatAction.Settings => L.Pick("Открыть настройки", "Open settings"),
@@ -226,14 +339,23 @@ internal sealed class SettingsWindow : Window
         if (chord.Code == Key.Escape) { EndCapture(); return; }
         if (!chord.Allowed(action))
         {
-            feedback.Text = action == ChatAction.Send
-                ? L.Pick("Попробуйте Enter, Ctrl+Enter или Ctrl с буквой.", "Try Enter, Ctrl+Enter or Ctrl with a letter.")
+            feedback.Text = action is ChatAction.Send or ChatAction.NewLine
+                ? L.Pick("Попробуйте Enter, Shift+Enter, Ctrl+Enter или Ctrl с буквой.", "Try Enter, Shift+Enter, Ctrl+Enter or Ctrl with a letter.")
                 : L.Pick("Это сочетание недоступно. Попробуйте Ctrl с буквой.", "Unavailable shortcut. Try Ctrl with a letter.");
             return;
         }
         foreach (var (other, used) in Edited.Shortcuts)
         {
             if (other == action || used != chord) continue;
+            if (Edited.SwapComposerKeys(action, other))
+            {
+                EndCapture();
+                string send = Edited.Shortcuts[ChatAction.Send].ToString();
+                string line = Edited.Shortcuts[ChatAction.NewLine].ToString();
+                feedback.Text = L.Pick($"Клавиши поменялись местами. Отправка — {send}, новая строка — {line}.",
+                    $"Shortcuts swapped. Send with {send}, add a new line with {line}.");
+                return;
+            }
             string name = ActionName(other);
             feedback.Text = L.Pick($"{chord} уже используется для действия «{name}». Выберите другое сочетание.",
                 $"{chord} is already assigned to “{name}”. Choose a different shortcut.");
@@ -246,15 +368,29 @@ internal sealed class SettingsWindow : Window
     private void Save(object sender, RoutedEventArgs e)
     {
         Edited.TranscribeVoice = transcribe.IsChecked == true;
+        if (SaveChanges()) DialogResult = true;
+    }
+
+#if SHARED_GPT_SMOKE
+    internal void ClickTheme(AppTheme theme) => themes[theme].Button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    internal bool TrySavePreview() => SaveChanges();
+#endif
+
+    private bool SaveChanges()
+    {
         try
         {
             Edited.Save();
-            DialogResult = true;
+            Committed = Edited;
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            feedback.Text = L.Pick("Не удалось сохранить настройки. Проверьте доступ к папке приложения.",
-                "Could not save your settings. Check access to the application data folder.");
+            Edited.Theme = Committed.Theme;
+            RefreshTheme();
+            feedback.Text = L.Pick("Не удалось сохранить настройки. Возвращена прежняя тема.",
+                "Could not save your settings. The previous theme was restored.");
+            return false;
         }
     }
 }

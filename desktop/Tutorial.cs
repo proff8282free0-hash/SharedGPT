@@ -113,8 +113,8 @@ public partial class MainWindow
                     T("Тогда следующие задания могут запускаться автоматически. Отзовите разрешение.", "New tasks could run automatically. Revoke the permission."))),
 
             new(T("Программа", "Preferences"), T("Сделайте программу удобнее", "Make the app your own"),
-                T($"«Настройки» ({ShortcutText(ChatAction.Settings)}) меняют тему и сочетания клавиш. Сейчас отправка — {ShortcutText(ChatAction.Send)}, новая строка — Shift + Enter. Повторить уроки можно через «Обучение» ({ShortcutText(ChatAction.Tutorial)}).",
-                  $"Open “Settings” ({ShortcutText(ChatAction.Settings)}) for themes and shortcuts. Currently {ShortcutText(ChatAction.Send)} sends and Shift + Enter adds a line. Revisit these lessons via “Tutorial” ({ShortcutText(ChatAction.Tutorial)})."),
+                T($"«Настройки» ({ShortcutText(ChatAction.Settings)}) меняют тему и сочетания клавиш. Сейчас отправка — {ShortcutText(ChatAction.Send)}, новая строка — {ShortcutText(ChatAction.NewLine)}. Повторить уроки можно через «Обучение» ({ShortcutText(ChatAction.Tutorial)}).",
+                  $"Open “Settings” ({ShortcutText(ChatAction.Settings)}) for themes and shortcuts. Currently {ShortcutText(ChatAction.Send)} sends and {ShortcutText(ChatAction.NewLine)} adds a line. Revisit these lessons via “Tutorial” ({ShortcutText(ChatAction.Tutorial)})."),
                 T("Где посмотреть, что изменилось в текущей версии?", "Where can you see what changed in this version?"),
                 new(T("Новый чат", "New chat"), "\uE710", false,
                     T("Эта кнопка создаёт беседу. Откройте обновления.", "That creates a conversation. Choose updates.")),

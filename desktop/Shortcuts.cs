@@ -7,7 +7,7 @@ using System.Windows.Input;
 
 namespace SharedChat;
 
-internal enum ChatAction { Send, Paste, Tutorial, Settings, Voice }
+internal enum ChatAction { Send, Paste, Tutorial, Settings, Voice, NewLine }
 
 internal readonly record struct KeyChord(Key Code, ModifierKeys Modifiers)
 {
@@ -17,7 +17,8 @@ internal readonly record struct KeyChord(Key Code, ModifierKeys Modifiers)
     internal bool Allowed(ChatAction action)
     {
         if (Code == Key.Enter)
-            return action == ChatAction.Send && Modifiers is ModifierKeys.None or ModifierKeys.Control;
+            return (action is ChatAction.Send or ChatAction.NewLine) &&
+                (Modifiers & ~(ModifierKeys.Shift | ModifierKeys.Control)) == 0;
         if (Modifiers != ModifierKeys.None && Modifiers != ModifierKeys.Control &&
             Modifiers != (ModifierKeys.Control | ModifierKeys.Shift)) return false;
         if (Code is >= Key.F1 and <= Key.F12) return Code != Key.F5;
@@ -49,6 +50,7 @@ internal sealed class ClientSettings
     public Dictionary<ChatAction, KeyChord> Shortcuts { get; init; } = new()
     {
         [ChatAction.Send] = new(Key.Enter, ModifierKeys.None),
+        [ChatAction.NewLine] = new(Key.Enter, ModifierKeys.Shift),
         [ChatAction.Paste] = new(Key.V, ModifierKeys.Control),
         [ChatAction.Tutorial] = new(Key.F1, ModifierKeys.None),
         [ChatAction.Settings] = new(Key.OemComma, ModifierKeys.Control),
@@ -59,6 +61,14 @@ internal sealed class ClientSettings
     {
         Theme = Theme, TranscribeVoice = TranscribeVoice, Shortcuts = new(Shortcuts)
     };
+
+    internal bool SwapComposerKeys(ChatAction action, ChatAction other)
+    {
+        if (action == other || action is not (ChatAction.Send or ChatAction.NewLine) ||
+            other is not (ChatAction.Send or ChatAction.NewLine)) return false;
+        (Shortcuts[action], Shortcuts[other]) = (Shortcuts[other], Shortcuts[action]);
+        return true;
+    }
 
     internal bool Valid()
     {
@@ -81,8 +91,12 @@ internal sealed class ClientSettings
         try
         {
             using var input = File.OpenRead(FilePath);
-            if (input.Length <= 16384 && JsonSerializer.Deserialize<ClientSettings>(input, Json) is { } stored &&
-                stored.Valid()) return stored;
+            if (input.Length <= 16384 && JsonSerializer.Deserialize<ClientSettings>(input, Json) is { Shortcuts: not null } stored)
+            {
+                // Older profiles only store the original five actions. Preserve their theme and custom keys.
+                stored.Shortcuts.TryAdd(ChatAction.NewLine, new(Key.Enter, ModifierKeys.Shift));
+                if (stored.Valid()) return stored;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
         return new();
@@ -134,7 +148,7 @@ public partial class MainWindow
     {
         if (e.Handled || closed || working || transfer != null || classicJob != null ||
             TutorialOpen || Shade.IsVisible) return;
-        // DraftKey owns Send and Paste, so these shortcuts never act on login codes or other fields.
+        // DraftKey owns Send, NewLine and Paste, so these shortcuts never act on login codes or other fields.
         if (MatchesShortcut(ChatAction.Settings, e))
         {
             e.Handled = true;

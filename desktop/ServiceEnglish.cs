@@ -12,6 +12,8 @@ internal static class ServiceEnglish
         "Владелец чата ограничил это действие." => "The chat owner has restricted this action.",
         "Проверьте название, тему, эмодзи и права участников." => "Check the name, theme, emoji and member permissions.",
         "Для задания ИИ выберите одного получателя." => "Choose one recipient for an AI task.",
+        "Для заявки на помощь укажите [SharedGPT:Help] на первой строке и опишите проблему ниже. Файлы не допускаются." =>
+            "Put [SharedGPT:Help] on the first line and describe the problem below. Help requests cannot include files.",
         "Настройки чата изменились. Обновите чат и повторите попытку." => "Chat settings have changed. Refresh the chat and try again.",
         "Войдите в аккаунт, чтобы продолжить." => "Sign in to continue.",
         "Необходим вход в программе." => "Sign in to the desktop app.",
@@ -25,6 +27,9 @@ internal static class ServiceEnglish
         "Хранилище чатов недоступно." => "Chat storage is unavailable.",
         "Хранилище файлов недоступно." => "File storage is unavailable.",
         "Сообщение недоступно." => "This message is unavailable.",
+        "Сообщение изменилось. Обновите переписку." => "The message has changed. Refresh the conversation.",
+        "Нельзя редактировать задания или превращать в них сообщения." =>
+            "You can’t edit tasks or turn messages into tasks.",
         "Выберите получателя." => "Choose a recipient.",
         "Укажите другого участника." => "Choose another chat member.",
         "Укажите адресата или весь чат." => "Choose a recipient or the entire chat.",

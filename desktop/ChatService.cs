@@ -16,8 +16,10 @@ internal record Invitation(string Code, long ExpiresAt);
 internal record Home(Person Me, Room[] Rooms);
 internal record Attachment(string Id, string Name, long Size);
 internal record FileData(string Name, byte[] Data);
-internal record ChatMessage(string Id, string SenderId, string? RecipientId, string Text, long CreatedAt, Attachment? File, string Source);
-internal record History(Person[] Members, ChatMessage[] Messages, bool More, RoomSettings? Settings = null);
+internal record ChatMessage(string Id, string SenderId, string? RecipientId, string Text, long CreatedAt, Attachment? File, string Source,
+    int Revision = 0, long? EditedAt = null);
+internal record History(Person[] Members, ChatMessage[] Messages, bool More, RoomSettings? Settings = null,
+    long ChangesVersion = 0);
 internal record SendRequest(string RoomId, string? RecipientId, string Text, FileData? File, Guid RequestId)
 {
     public string Action => "send";
@@ -54,9 +56,10 @@ internal sealed partial class ChatService(string token)
     private record RoomResponse(Room Room);
     private record SendResponse(ChatMessage Message);
 
-    private static async Task<T> Request<T>(object body, string? session, CancellationToken ct = default)
+    private static async Task<T> Request<T>(object body, string? session, CancellationToken ct = default, bool messageAction = false)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, ApiOrigin + "/api/chat") { Content = JsonContent.Create(body) };
+        var endpoint = messageAction ? "/api/messages" : "/api/chat";
+        using var request = new HttpRequestMessage(HttpMethod.Post, ApiOrigin + endpoint) { Content = JsonContent.Create(body) };
         if (session != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
         using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
         await RequireSuccess(response, session != null, ct).ConfigureAwait(false);

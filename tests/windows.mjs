@@ -41,7 +41,7 @@ const server = createServer(async (req, res) => {
   try {
     const route = req.url.split("?")[0];
     const allowed = route === "/api/files" ? ["POST", "GET"].includes(req.method)
-      : req.method === "POST" && ["/api/chat", "/api/classic", "/api/site-tools", "/mcp"].includes(route);
+      : req.method === "POST" && ["/api/chat", "/api/messages", "/api/classic", "/api/site-tools", "/mcp"].includes(route);
     if (!allowed) {
       res.writeHead(404).end();
       return;
@@ -54,7 +54,7 @@ const server = createServer(async (req, res) => {
       method: req.method, body: req.method === "POST" ? Buffer.concat(chunks) : undefined, headers, redirect: "manual",
     });
     const outgoing = {};
-    for (const k of ["content-type", "content-length", "content-disposition", "cache-control", "x-content-type-options"]) {
+    for (const k of ["content-type", "content-length", "content-disposition", "cache-control", "x-content-type-options", "cross-origin-resource-policy"]) {
       const value = response.headers.get(k);
       if (value !== null) outgoing[k] = value;
     }
@@ -81,7 +81,7 @@ try {
   const filesOnly = process.argv.includes("--files-only");
   await run(process.execPath, ["tests/files.mjs", port, ...(full ? ["--full"] : [])]);
   if (!filesOnly) {
-    for (const suite of ["loopback", "classic", "site-tools", "room-settings"]) {
+    for (const suite of ["loopback", "classic", "site-tools", "room-settings", "web-images", "message-actions"]) {
       await run(process.execPath, ["tests/" + suite + ".mjs", port]);
     }
     if (!process.argv.includes("--server-only")) {

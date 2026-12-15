@@ -49,11 +49,14 @@ export function extraEmojis(raw: string, current: string[]) {
 }
 
 export const messageLimit = 12000;
-export const taskModels = ["Codex", "Classic"] as const;
+export const taskModels = ["Codex", "Classic", "Help"] as const;
+export const helpFormat = "Для заявки на помощь укажите [SharedGPT:Help] на первой строке и опишите проблему ниже. Файлы не допускаются.";
 export function taskHeader(model: string) {
   return model ? "[SharedGPT:" + model + "]\n" : "";
 }
 export function splitTask(text: string) {
+  const help = /^\[SharedGPT:Help\]\r?\n/.exec(text);
+  if (help) return { model: "Help", body: text.slice(help[0].length) };
   const prefix = /^\s*\[SharedGPT:(Codex|Classic)\]\r?\n/i.exec(text);
   const model = taskModels.find(name => name.toLowerCase() === prefix?.[1].toLowerCase()) ?? "";
   return { model, body: text.slice(prefix?.[0].length ?? 0) };
@@ -84,7 +87,7 @@ export async function checkTaskFile(file: File) {
 
 export function sendRestriction(settings: RoomSettings, to: string, text: string, file?: File) {
   const { post, direct, files, ai } = settings.permissions;
-  const task = /^\s*\[SharedGPT:(?:Codex|Classic)\]/i.test(text);
+  const task = /^\s*\[SharedGPT:(?:Codex|Classic|Help)\]/i.test(text);
   if (task && !to) return "Для задания ИИ выберите одного получателя.";
   if (!to && !post) return direct ? "В этот чат можно писать только лично. Выберите получателя." : "Владелец отключил для вас отправку сообщений.";
   if (to && !direct) return "Владелец отключил для вас личные сообщения.";
@@ -92,6 +95,10 @@ export function sendRestriction(settings: RoomSettings, to: string, text: string
   if (task && !ai) return "Владелец отключил для вас задания ИИ.";
   if (task) {
     const { model, body } = splitTask(text);
+    if (/^\s*\[SharedGPT:Help\]/i.test(text)) {
+      if (model !== "Help" || file || /[\ud800-\udfff]/u.test(body)) return helpFormat;
+      if (!body.trim()) return "Опишите, какая помощь нужна.";
+    }
     if (!model) return "Напишите задание с новой строки после метки ИИ.";
     if (!body.trim()) return "Опишите задание для ИИ.";
     if (unsupportedText(body)) return "В тексте есть недопустимые управляющие символы.";

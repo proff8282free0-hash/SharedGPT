@@ -9,8 +9,8 @@
 Invite your team to a room with a code. Share text, voice messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.6.0/SharedGPT-Setup-1.6.0-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.6.0">What’s new in 1.6.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.6.0/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.6.0/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SharedGPT-Setup-1.7.0-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.7.0">What’s new in 1.7.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SHA256SUMS.txt">SHA-256</a>
 </p>
 
 <p align="center">
@@ -22,16 +22,26 @@ Invite your team to a room with a code. Share text, voice messages, AI answers a
 
 ## Start your first chat
 
-1. **Install for your Windows account.** Run `SharedGPT-Setup-1.6.0-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.7.0-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
 
 [Setup guide](https://github.com/proff8282free0-hash/SharedGPT/wiki/Quick-start) · [Troubleshooting](https://github.com/proff8282free0-hash/SharedGPT/wiki/Troubleshooting)
 
+## Messages and images
+
+In the header of your own message, select **… → Edit** or **Edit caption**, make your changes and choose **Save**. You can edit captions for files, screenshots and voice recordings. The attachment and recipient stay the same. In the web app, use the pencil icon.
+
+To remove a message, choose **… → Delete… → Delete** or use the trash icon on the web and confirm. The message disappears for everyone who could see it. Downloaded and forwarded copies remain, and tasks already running continue. You can delete your AI tasks and PC help requests. Editing them is unavailable.
+
+Select a PNG thumbnail in chat to open it. On Windows, choose **100%** or **Fit**. On the web, choose **Actual size** or **Fit to window**. Press **Esc** or select **×** to close. The viewer supports static PNGs up to 32 MiB and 24 million pixels, with a maximum of 16,384 pixels per side. You can download other images as files.
+
 ## Personalize a chat
 
-- **On your PC**, select **Start tutorial** before signing in, or press **F1** for 11 practice exercises. No messages or files are sent. Open **Settings** to choose Light, Dark or Lagoon, set shortcuts or change automatic transcription. The steps below use the default shortcuts.
+- **On your PC**, select **Start tutorial** before signing in, or press **F1** for 11 practice exercises. No messages or files are sent. Open **Settings** to set shortcuts or change automatic transcription. The steps below use the default shortcuts.
+- In **Settings → App theme**, select **Light**, **Dark** or **Lagoon** for a live preview. Select **Save** to keep it. To restore your previous theme, select **Cancel**, press **Esc** or close the settings window without saving.
+- On Windows, open **Settings → Keyboard shortcuts → New line**. By default, **Shift+Enter** inserts a line break and **Enter** sends the message. For example, assign **Enter** to **New line** and **Ctrl+Enter** to **Send message**. You can also choose other shortcuts. If you pick the other action’s shortcut, the app swaps the two and shows a notice. Other conflicts are blocked. Check both shortcuts and choose **Save**.
 - **In the room**, choose **Manage chat** to see your permissions. The owner can change the name and background and add up to 24 emoji under **Appearance**. Select the smiley by the message box to use them.
 - **Under Permissions**, the owner controls group messages, private messages, files including voice recordings, AI and invitations. Choose a member to override a rule, or select **Inherit** to restore the default. Deleting a chat requires its exact name and permanently removes everyone’s access to messages and files.
 
@@ -55,26 +65,39 @@ To handle incoming tasks, connect the app under **AI tasks** in the current room
 
 In the [web app](https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/), owners can open **Chat settings**. To send a task, choose a recipient and **Task for Codex** or **Task for Classic**. The recipient handles it in the Windows app.
 
+## PC help
+
+1. In **AI tasks**, choose a member and **PC help · Codex**, then **Create draft**. Keep `[SharedGPT:Help]` on the first line. Describe the problem on the recipient’s PC on the next line. Send the request privately without a file. In the web app, choose **PC help**.
+2. The recipient selects **Review request · PC help**, checks the sender and text and approves each request separately. Permission for future Codex tasks does not apply.
+3. **Open Codex** opens a new draft through a Windows link. If the app offers to copy the text, paste it into the new chat with **Ctrl+V**. Check the folder, permissions and text. You submit the request in Codex and decide what actions to allow. The sender gets no control of your PC or automatic access to the reply.
+
 ## Paste a screenshot on Windows
 
 1. Copy a screenshot to the clipboard. For example, press **Win + Shift + S** and select an area.
 2. Click in the message box and press **Ctrl+V** or select **Paste**. A PNG preview appears in the draft. If a file is already attached, remove it before pasting another.
-3. Check the preview and the recipient. Add a caption if you like. Press **Enter** to send, or select **×** to remove the screenshot.
+3. Check the preview and the recipient. Add a caption if you like. Choose **Send** or use your send shortcut. Select **×** to remove the screenshot.
 
 ## Updates
 
-- **From 1.5.0 or 1.5.1**, select **Updates** or **Update to 1.6.0**, then **Update**. Finish any file transfers before updating.
-- **From 1.4.1**, install 1.6.0 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.7.0**, then **Update**. Finish any file transfers before updating.
+- **From 1.4.1**, install 1.7.0 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+- **From a ZIP**, **Update** starts the installer. To stay portable, download the new ZIP manually.
 
-Select **Updates · 1.6.0** on the sign-in screen or in the sidebar to see the current version and release notes. When a new stable release is available, review the changes and choose **Update** or **Later**. **Update** opens the installer. To stay portable, download the new ZIP manually.
+In the installed 1.7.0 app, open **Settings → Updates** to see your version, release notes and newer stable releases on GitHub. For the next release, choose how to update.
 
-The app verifies signed update information and checks the installer’s SHA-256. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.6.0/SHA256SUMS.txt).
+- **One time.** Select **Apply on exit** to prepare this release even if automatic checks are off.
+- **Automatically.** Enable **Check at startup and every 6 hours** and **Update app files on exit**.
+- **Later** cancels a one-time update and defers automatic updates until the next launch.
+
+Wait for the files to be ready. Finish signing in, let transfers and tasks finish, send or clear drafts and close the main window. The app adds or replaces files in the installation folder without running a wizard. After a successful update, it restarts automatically and shows what changed. If no compatible package is available or verification fails, the app defers the update without downloading the installer.
+
+The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.0/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
 
 ## Send a file from Classic or Codex
 
 Open the room and choose **ChatGPT Classic and Codex**. Each member can connect their own Windows apps without creating a personal plugin.
 
-**Moving from the ZIP to the installed app?** Keep the old folder. In the new app, select **Connect Codex → Connect**. For a standard connection with an identical, verified module in both folders, the app offers to move the connection. Check both paths, choose **Move** and restart Codex. If the old folder is missing or the connection is customized, review `shared-gpt-chat` in Codex MCP settings. For a manual switch, disconnect the old entry first, then connect from the new folder.
+**Moving from the ZIP to the installed app?** Keep the old folder. In the new app, select **Connect Codex → Connect**. For a standard connection, the app checks that the old module is on its approved list and that the new one matches the current release. Check both paths, choose **Move** and restart Codex. If the old folder is missing or the connection is customized, review `shared-gpt-chat` in Codex MCP settings. For a manual switch, disconnect the old entry first, then connect from the new folder.
 
 | In your assistant | Try this |
 | --- | --- |

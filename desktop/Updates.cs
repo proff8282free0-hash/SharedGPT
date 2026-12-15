@@ -13,8 +13,9 @@ namespace SharedChat;
 
 internal sealed record UpdateInfo(Version Version, long Size, string Sha256, string NotesRu, string NotesEn);
 
-internal static class Updates
+internal static partial class Updates
 {
+    internal static string PatchKey => ReleaseKey;
     // Public key for SharedGPT release metadata. This is separate from Windows Authenticode.
     private const string ReleaseKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeGvaTqVMlGFvRlKDME1jrw7BDMS/AaxkeP4HohmPSbsOP96zUXbxcoYg6SQVu6nelVHFJxa58zrgKwZmT9QZ3w==";
@@ -50,6 +51,9 @@ internal static class Updates
     }
 
     internal static Task<UpdateInfo?> CheckAsync(CancellationToken token) => Client.CheckAsync(token);
+    internal static bool IsVerifiedRelease(UpdateInfo update) => Client.IsVerifiedRelease(update);
+    internal static Task<HttpResponseMessage> GetReleaseAsync(string url, CancellationToken token) =>
+        Client.GetAsync(url, token, exactAsset: true);
     internal static Task<string> DownloadAsync(UpdateInfo update, IProgress<int> progress, CancellationToken token) =>
         Client.DownloadAsync(update, progress, token);
     internal static void Discard(string path) => Client.Discard(path);
@@ -76,14 +80,20 @@ internal sealed class UpdateClient(HttpClient http, string publicKey, Version cu
     private readonly ConditionalWeakTable<UpdateInfo, object> trusted = new();
     private readonly ConcurrentDictionary<string, UpdateInfo> downloads = new(StringComparer.Ordinal);
 
-    private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken token)
+    internal bool IsVerifiedRelease(UpdateInfo update) => trusted.TryGetValue(update, out _);
+
+    internal async Task<HttpResponseMessage> GetAsync(string url, CancellationToken token, bool exactAsset = false)
     {
-        var uri = new Uri(url);
+        var origin = new Uri(url);
+        var uri = origin;
         for (int hop = 0; hop <= 4; hop++)
         {
             if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-                !(uri.Host == "github.com" && uri.AbsolutePath.StartsWith(Repo, StringComparison.Ordinal) ||
-                  uri.Host == "release-assets.githubusercontent.com"))
+                uri.Fragment.Length != 0 ||
+                !(uri.Host == "github.com" && uri.AbsolutePath.StartsWith(Repo, StringComparison.Ordinal) &&
+                    (!exactAsset || uri == origin) ||
+                  uri.Host == "release-assets.githubusercontent.com" &&
+                    (!exactAsset || uri.AbsolutePath.StartsWith("/github-production-release-asset/", StringComparison.Ordinal))))
                 throw new InvalidDataException();
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd($"SharedGPT/{current}");
@@ -93,7 +103,7 @@ internal sealed class UpdateClient(HttpClient http, string publicKey, Version cu
             {
                 if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
                     response.Headers.Location is not Uri next)
-                    throw new HttpRequestException();
+                    throw new HttpRequestException("Release request failed.", null, response.StatusCode);
                 uri = new Uri(uri, next);
             }
         }
@@ -138,7 +148,7 @@ internal sealed class UpdateClient(HttpClient http, string publicKey, Version cu
 
     internal async Task<string> DownloadAsync(UpdateInfo update, IProgress<int> progress, CancellationToken token)
     {
-        if (!trusted.TryGetValue(update, out _) || !Path.IsPathFullyQualified(cache)) throw new InvalidDataException();
+        if (!IsVerifiedRelease(update) || !Path.IsPathFullyQualified(cache)) throw new InvalidDataException();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromMinutes(30));
         string url = $"{Releases}download/v{update.Version}/SharedGPT-Setup-{update.Version}-x64.exe";

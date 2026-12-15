@@ -1,4 +1,4 @@
-Shared GPT Chat  •  Windows x64  •  Version 1.6.0
+Shared GPT Chat  •  Windows x64  •  Version 1.7.0
 
 GET STARTED
 
@@ -15,28 +15,44 @@ Only share the 16-character invitation code. Anyone who signs in with it can joi
 
 VERSION AND UPDATES
 
-• From 1.5.0 or 1.5.1, finish any transfers and select “Updates” or “Update to 1.6.0”. Choose “Update” and follow the setup wizard.
-• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.6.0-x64.exe.
+• From 1.5.0, 1.5.1 or 1.6.0, finish any transfers and select “Updates” or “Update to 1.7.0”. Choose “Update” and follow the setup wizard.
+• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.7.0-x64.exe.
 • Sign in with the same ChatGPT account to access your chats. If Codex uses the ZIP copy, keep that folder until you move the connection. See “Connect Codex” below.
 
-In version 1.6.0, select “Updates · 1.6.0” on the sign-in screen or in the sidebar to see the installed version and what changed. The app checks GitHub for a newer stable release. You can turn off automatic checks in the same window.
+In the installed 1.7.0 app, open “Settings → Updates” to see your version, release notes and newer stable releases on GitHub. For the next release, choose how to update.
 
-When an update is available, review its release notes. Choose “Later” to keep working, or finish your transfers and select “Update”. The app checks the signature on the update information and verifies the download against its checksum. Follow the setup wizard and reopen the app.
+• One time. Select “Apply on exit” to prepare this release even if automatic checks are off.
+• Automatically. Enable “Check at startup and every 6 hours” and “Update app files on exit”.
+• “Later” cancels a one-time update and defers automatic updates until the next launch.
+
+Wait for the files to be ready. Finish signing in, let transfers and tasks finish, send or clear drafts and close the main window. The app adds or replaces files in the installation folder without running a wizard. After a successful update, it restarts automatically and shows what changed. If no compatible package is available or verification fails, the app defers the update without downloading the installer.
+
+The app verifies the update manifest signature and file hashes. You do not need to download or open the JSON files or the ZIP of changes yourself.
 
 “Update” also runs the installer if you launched the ZIP copy. To stay portable, download the new ZIP manually, close the app and Codex, and replace all eight files in the original folder.
 
-Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.6.0 lack Windows publisher signatures. Windows may show a warning when you run them.
+Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.7.0 lack Windows publisher signatures. Windows may show a warning when you run them.
 
 TUTORIAL AND SETTINGS
 
 • Choose “Start tutorial” before signing in, or “Tutorial” after signing in. The default shortcut is F1. Pick any of the 11 exercises. Practice messages and files stay in the tutorial. Press Esc to exit.
-• Open “Settings” (Ctrl + comma) to choose Light, Dark or Lagoon, enable voice transcription or change shortcuts for sending, pasting, recording, the tutorial and settings. Select a shortcut, press the new keys and select “Save”. This guide uses the defaults. Shift+Enter starts a new line and F5 refreshes the chat.
+• Open “Settings” (Ctrl + comma) to enable voice transcription or change shortcuts for sending, starting a new line, pasting, recording, the tutorial and settings. This guide uses the defaults. F5 refreshes the chat.
+• In “Settings → App theme”, select “Light”, “Dark” or “Lagoon” for a live preview. Select “Save” to keep it. To restore your previous theme, select “Cancel”, press Esc or close the settings window without saving.
+• On Windows, open “Settings → Keyboard shortcuts → New line”. By default, Shift+Enter inserts a line break and Enter sends the message. For example, assign Enter to “New line” and Ctrl+Enter to “Send message”. You can also choose other shortcuts. If you pick the other action’s shortcut, the app swaps the two and shows a notice. Other conflicts are blocked. Check both shortcuts and choose “Save”.
 
 MANAGE A CHAT
 
 • Choose “Manage chat” in the chat header to see your permissions. In a narrow window, hover over the icons for labels. The owner can change the name and shared background under “Appearance” and add up to 24 emoji with the Windows emoji keyboard (Win + period). Select the smiley by the message box to insert an emoji.
 • Under “Permissions”, the owner sets defaults for group messages, private messages, file and voice uploads, AI use and invitations. To make an exception, select a member and choose “Allow”, “Deny” or “Inherit” for the action, then select “Save”. Disabling invitations cancels the previous code.
 • Only the owner can select “Delete…”, type the exact chat name and select “Delete chat”. Everyone loses access to the messages and files. Deletion is permanent.
+
+MESSAGES AND IMAGES
+
+In the header of your own message, select “… → Edit” or “Edit caption”, make your changes and choose “Save”. You can edit captions for files, screenshots and voice recordings. The attachment and recipient stay the same. In the web app, use the pencil icon.
+
+To remove a message, choose “… → Delete… → Delete” or use the trash icon on the web and confirm. The message disappears for everyone who could see it. Downloaded and forwarded copies remain, and tasks already running continue. You can delete your AI tasks and PC help requests. Editing them is unavailable.
+
+Select a PNG thumbnail in chat to open it. On Windows, choose “100%” or “Fit”. On the web, choose “Actual size” or “Fit to window”. Press Esc or select × to close. The viewer supports static PNGs up to 32 MiB and 24 million pixels, with a maximum of 16,384 pixels per side. You can download other images as files.
 
 VOICE MESSAGES
 
@@ -58,6 +74,12 @@ ASK ANOTHER MEMBER’S AI
 By default, you approve each task. A Codex task without a file also offers “Allow future tasks…”. Only grant this to someone you trust. Once you confirm separately, up to five new private text tasks from this member, including tasks from their AI, can run without further approval. A new grant replaces the previous one. Codex handles one task at a time with no queue. Review the current task, attachments and skipped tasks manually.
 
 Open “AI tasks” to see the results. Choose “Revoke” below the chat title to stop processing and clear these results. Revoking permission cannot recall data already sent to the cloud. Switching chats, signing out, disconnecting or losing the connection also resets the permission.
+
+PC HELP
+
+1. In “AI tasks”, choose a member and “PC help · Codex”, then “Create draft”. Keep [SharedGPT:Help] on the first line. Describe the problem on the recipient’s PC on the next line. Send the request privately without a file. In the web app, choose “PC help”.
+2. The recipient selects “Review request · PC help”, checks the sender and text and approves each request separately. Permission for future Codex tasks does not apply.
+3. “Open Codex” opens a new draft through a Windows link. If the app offers to copy the text, paste it into the new chat with Ctrl+V. Check the folder, permissions and text. You submit the request in Codex and decide what actions to allow. The sender gets no control of your PC or automatic access to the reply.
 
 SEND FROM CHATGPT CLASSIC
 
@@ -93,7 +115,7 @@ CONNECT CODEX
 1. Install Codex for Windows. In Shared GPT Chat choose “ChatGPT Classic and Codex” → “Connect Codex” and confirm. For a CLI-only installation use “Connect Codex.cmd”.
 2. Open a new Codex conversation. Try “Show my chats using shared-gpt-chat”. Codex uses the account signed in to the desktop app. To send a file, specify the room, the person and the full local path. Check the recipient, filename, size and message in the Windows confirmation. Keep Codex open until delivery finishes.
 
-Moving from the ZIP to the installed app? Choose “Connect Codex” in the new copy and select “Connect”. If the app recognizes a standard connection and verifies that the old folder contains the same SharedGpt.Mcp.exe 1.4.0 module, it offers to move the connection. Check the paths in “Move the Codex connection?”, select “Move” and restart Codex.
+Moving from the ZIP to the installed app? Choose “Connect Codex” in the new copy and select “Connect”. For a standard connection, the app checks that the old module is on its approved list and that the new one matches the current release. Check both paths, choose “Move” and restart Codex.
 
 If the old folder is missing or the connection was customized, the app leaves it unchanged. For a standard connection, run “Disconnect Codex.cmd” in the old folder if available. Otherwise, check the shared-gpt-chat entry in the Codex MCP settings. After disconnecting the old entry, connect from the new folder. Disconnect the active module before removing its copy of the app.
 
@@ -101,13 +123,13 @@ SEND A SCREENSHOT ON WINDOWS
 
 1. Copy a screenshot to the clipboard. For example, press Win + Shift + S and select an area.
 2. Open a chat, click in the message box and press Ctrl+V or select “Paste”. A PNG preview appears in the draft. Remove any existing attachment first. A second attachment will not replace the first.
-3. Check the preview, add an optional caption and select the recipient. The default sends to everyone in the chat. To remove the attachment, select × “Remove screenshot”. To send it, press Enter or select “Send”.
+3. Check the preview, add an optional caption and select the recipient. The default sends to everyone in the chat. To remove the attachment, select × “Remove screenshot”. Select “Send” or use your send shortcut.
 
 You can paste directly from the clipboard without saving the screenshot first. For a large image, save it to a file and attach it with the paperclip.
 
 FILES AND PRIVACY
 
-Outside the Classic panel, a new message normally goes to the whole chat. For a private message, choose one recipient first. By default, Enter sends. Shift + Enter starts a new line. Select the paperclip for one non-empty file up to 4 GiB (4,294,967,296 bytes). The app and connected AI tools can transfer large files in 5 MiB parts or forward a stored attachment by ID. Individual AI clients may have their own input limits. Leave enough free space for downloads and temporary copies. A 4 GiB file requires a drive such as NTFS or exFAT.
+Outside the Classic panel, a new message normally goes to the whole chat. For a private message, choose one recipient first. By default, Enter sends and Shift+Enter starts a new line. Select the paperclip for one non-empty file up to 4 GiB (4,294,967,296 bytes). The app and connected AI tools can transfer large files in 5 MiB parts or forward a stored attachment by ID. Individual AI clients may have their own input limits. Leave enough free space for downloads and temporary copies. A 4 GiB file requires a drive such as NTFS or exFAT.
 
 You can also use https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/ in a browser. Where supported, the ChatGPT in-app browser can expose site tools while this page is open. Check the confirmation before sending. You can add files to AI Files for later forwarding by your connected tools.
 

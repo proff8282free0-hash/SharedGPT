@@ -23,7 +23,7 @@
   },
   "send_message": {
     "title": "Send message or file",
-    "description": "Send only at the current user's explicit request. Verify the chat and recipient with list_chats and list_members. Clarify ambiguous names. Never substitute a broadcast for a direct message. Forward accessible attachments up to 4 GiB using fileId. Verify message and recipient before reporting success. Never share credentials, sign-in codes or unrelated conversations.",
+    "description": "Send only at the current user's explicit request. Verify the chat and recipient with list_chats and list_members. Clarify ambiguous names. Never substitute a broadcast for a direct message. Forward accessible attachments up to 4 GiB using fileId. Verify message and recipient before reporting success. Never share credentials, sign-in codes or unrelated conversations. When explicitly asked to send a PC help request to another member, use their recipientId. Put exactly [SharedGPT:Help] on the first line of text, then a newline and a problem description without commands or files. The recipient chooses whether to open it in their own Codex.",
     "roomId": "Exact chat ID returned by list_chats.",
     "recipientId": "Exact user ID from list_members for a private message. In a regular chat, use @all only when explicitly asked to send to everyone. Use @all for your own private folder (isVault=true).",
     "requestId": "New UUID v4 for this send. Reuse it for retries.",

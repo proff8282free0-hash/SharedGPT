@@ -23,8 +23,19 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• Обучение, темы и сочетания клавиш в настройках. Вставляйте скриншоты прямо в сообщение.\n• Голосовые записи до двух минут и локальная расшифровка.\n• Владелец меняет название, фон, эмодзи и права участников.\n• Передавайте личные задания Codex и Classic с согласия получателя.",
-        "• Try the tutorial, themes and custom shortcuts. Paste a screenshot directly into a message.\n• Record up to two minutes of audio and transcribe it locally.\n• Owners can edit the name, background, emoji and member permissions.\n• Send private tasks for Codex and Classic with the recipient’s consent.");
+        "• Открывайте PNG и скриншоты прямо в чате.\n• Редактируйте и удаляйте свои сообщения. В настройках можно выбрать клавиши для новой строки и примерить тему до сохранения.\n• Запросы помощи на ПК требуют отдельного подтверждения получателя.\n• В настройках можно включить обновление файлов при выходе. После успешного обновления программа перезапустится и покажет изменения.",
+        "• View PNG images and screenshots in chat.\n• Edit and delete your own messages. Choose a new line shortcut and preview themes before saving in Settings.\n• Each request for help on a PC requires the recipient’s approval.\n• Enable file updates on exit in Settings. After a successful update, the app restarts and shows what’s new.");
+
+    private static bool installedNotesShown;
+
+    private void ShowInstalledNotes()
+    {
+        if (!UpdateService.JustUpdated || installedNotesShown || closed || working || TutorialOpen || Shade.IsVisible) return;
+        installedNotesShown = true;
+        Dialog(L.Pick($"Что нового в {UpdateService.Current}", $"What’s new in {UpdateService.Current}"),
+            CurrentNotes, L.Pick("Понятно", "Got it"), () => { Dismiss(); return Task.CompletedTask; });
+        Alternate.Visibility = Visibility.Collapsed;
+    }
 
     private void ApplyUpdateLabels()
     {
@@ -42,10 +53,14 @@ public partial class MainWindow
     {
         if (updatesStarted || closed) return;
         updatesStarted = true;
+        Closing += CheckUpdateExit;
+        Application.Current.SessionEnding += EndUpdateSession;
         updateTimer.Tick += async (_, _) => await CheckUpdates();
         try
         {
-            if (File.Exists(UpdateSetting) && File.ReadAllText(UpdateSetting).Trim() == "off") return;
+            string mode = ReadUpdateMode();
+            if (mode == "off") return;
+            autoEnabled = mode == "auto" && UpdateService.IsInstalled;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
         updateTimer.Start();
@@ -54,6 +69,9 @@ public partial class MainWindow
 
     private void StopUpdateChecks()
     {
+        Closing -= CheckUpdateExit;
+        Application.Current.SessionEnding -= EndUpdateSession;
+        FinishUpdateExit();
         updateTimer.Stop();
         updateLifetime.Cancel();
         updateLifetime.Dispose();
@@ -62,17 +80,8 @@ public partial class MainWindow
     private void ToggleUpdateChecks(object sender, RoutedEventArgs e)
     {
         var choice = (CheckBox)sender;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(UpdateSetting)!);
-            File.WriteAllText(UpdateSetting, choice.IsChecked == true ? "on" : "off");
-            updateTimer.IsEnabled = choice.IsChecked == true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            choice.IsChecked = updateTimer.IsEnabled;
-            ShowNotice(L.Pick("Не удалось сохранить настройку обновлений.", "Could not save your update preference."));
-        }
+        SaveUpdateMode(choice.IsChecked == true, false);
+        choice.IsChecked = updateTimer.IsEnabled;
     }
 
     private async void OnUpdates(object sender, RoutedEventArgs e) => await CheckUpdates(manual: true);
@@ -89,13 +98,18 @@ public partial class MainWindow
         {
             request = updateCheck ??= UpdateService.CheckAsync(updateLifetime.Token);
             found = await request;
-            if (closed) return;
+            if (closed || (!manual && !updateTimer.IsEnabled)) return;
             availableUpdate = found;
             ApplyUpdateLabels();
+            _ = StageUpdate(found);
             status = L.Pick("Новых версий не найдено.", "No newer version found.");
         }
         catch (Exception ex)
         {
+            if (closed) return;
+            availableUpdate = null;
+            ApplyUpdateLabels();
+            CancelStagedUpdate();
             status = ex is CryptographicException or InvalidDataException
                 ? L.Pick("Не удалось проверить подлинность обновления. Установка недоступна.",
                     "Could not verify the update. Installation is unavailable.")
@@ -114,15 +128,22 @@ public partial class MainWindow
         if (update == null) Dialog(title, status + "\n\n" + installed);
         else
         {
-            string action = L.Pick("После загрузки программа закроется и откроется мастер установки.",
-                "After the download, the app will close and the setup wizard will open.");
-            if (!UpdateService.IsInstalled) action += L.Pick(
+            bool installedApp = UpdateService.IsInstalled;
+            string action = installedApp
+                ? L.Pick("«При выходе» скачает новые и изменённые файлы для этой версии без мастера. Закройте программу, когда закончите работу. После обновления она перезапустится.",
+                    "Apply on exit downloads new and changed files for this version without a wizard. Close the app when you finish working. It will restart after updating.")
+                : L.Pick("После загрузки программа закроется и откроется мастер установки.",
+                    "After the download, the app will close and the setup wizard will open.");
+            if (!installedApp) action += L.Pick(
                 " Версия из ZIP останется в своей папке. Откройте установленную копию и заново подключите Codex при смене пути.",
                 " Your ZIP copy will stay in its folder. Open the installed copy and reconnect Codex if the path changes.");
-            string next = L.Pick("Новая версия ", "New version ") + update.Version + " · " + Bytes(update.Size);
+            string next = L.Pick("Новая версия ", "New version ") + update.Version +
+                (installedApp ? "" : " · " + Bytes(update.Size));
             string notes = L.Pick(update.NotesRu, update.NotesEn);
             Dialog(title, next + "\n" + action + "\n\n" + notes + "\n\n" + installed,
-                L.Pick("Обновить", "Update"), () => InstallUpdate(update), alternate: L.Pick("Отложить", "Later"));
+                installedApp ? L.Pick("При выходе", "Apply on exit") : L.Pick("Обновить", "Update"),
+                () => installedApp ? RequestOnce(update) : InstallUpdate(update),
+                alternate: L.Pick("Отложить", "Later"), secondary: DeferUpdate);
             Alternate.Focus();
         }
         var choice = new CheckBox
@@ -133,6 +154,7 @@ public partial class MainWindow
         };
         choice.Click += ToggleUpdateChecks;
         People.Children.Add(choice);
+        AddAutoUpdateChoice();
         PeopleScroll.Visibility = Visibility.Visible;
         PeopleScroll.ScrollToTop();
         return choice;
@@ -140,11 +162,11 @@ public partial class MainWindow
 
     private void EnsureReadyToUpdate()
     {
-        if (transfer != null || classicJob != null)
-            throw new ChatError(L.Pick("Дождитесь завершения передачи или запроса Classic.",
-                "Wait for the transfer or Classic request to finish."));
-        if (Code.Text.Length > 0 || Draft.Text.Length > 0 || attachment != null || classicAttachment != null ||
-            drafts.Any(d => d.Key != current?.Id && (d.Value.Text.Length > 0 || d.Value.File != null)))
+        if (transfer != null || classicJob != null || AgentTaskBusy || agentTrust?.Running != null)
+            throw new ChatError(L.Pick("Дождитесь завершения передачи или задания ИИ.",
+                "Wait for the transfer or AI task to finish."));
+        if (Code.Text.Length > 0 || Draft.Text.Length > 0 || attachment != null || classicAttachment != null || retry != null ||
+            drafts.Any(d => d.Key != current?.Id && (d.Value.Text.Length > 0 || d.Value.File != null || d.Value.Retry != null)))
             throw new ChatError(L.Pick("Сначала завершите вход или сохраните черновики и вложения во всех чатах.",
                 "Finish signing in or save all drafts and attachments before updating."));
     }
@@ -152,6 +174,8 @@ public partial class MainWindow
     private async Task InstallUpdate(UpdateInfo update)
     {
         EnsureReadyToUpdate();
+        // A cancelled or failed manual attempt must not turn into a later automatic launch.
+        PostponeAutoUpdate();
         string? path = null;
         try
         {

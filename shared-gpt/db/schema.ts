@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const rooms = sqliteTable("rooms", {
@@ -48,10 +49,16 @@ export const messages = sqliteTable("messages", {
   fileName: text("file_name"),
   fileSize: integer("file_size"),
   uploadId: text("upload_id").unique(),
+  revision: integer("revision").notNull().default(0),
+  editedAt: integer("edited_at"),
+  deletedAt: integer("deleted_at"),
 }, table => [
   index("room_history").on(table.roomId, table.seq),
   index("message_objects").on(table.objectId),
   uniqueIndex("sender_request").on(table.senderId, table.requestId),
+  // Polling examines changed rows only, including private deletions visible to this reader.
+  index("message_changes").on(table.roomId, table.recipientId, table.senderId, table.revision)
+    .where(sql`${table.revision} > 0`),
 ]);
 
 export const codes = sqliteTable("device_codes", {

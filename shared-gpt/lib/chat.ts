@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ApiError, bucket, database } from "./storage";
 import {
   authorizeDelivery, changed, controlRoom, readRoom, reapRoomFiles, settingsFor,
@@ -14,6 +15,7 @@ export type MessageRow = {
   id: string; sender_id: string; recipient_id: string | null;
   text: string; created_at: number; source: Source; signature: string;
   file_id: string | null; file_name: string | null; file_size: number | null;
+  revision: number; edited_at: number | null; deleted_at: number | null;
 };
 
 export const siteOrigin = "https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site";
@@ -137,9 +139,12 @@ export function encode(bytes: Uint8Array) {
 }
 
 export function message(row: MessageRow) {
+  // A retry of the original request or multipart completion must not return a deleted message.
+  if (row.deleted_at != null) throw new ApiError(409, "Сообщение недоступно.");
   return {
     id: row.id, senderId: row.sender_id, recipientId: row.recipient_id, text: row.text,
     createdAt: row.created_at, source: row.source,
+    revision: row.revision, editedAt: row.edited_at,
     file: row.file_id ? { id: row.file_id, name: row.file_name, size: row.file_size } : null,
   };
 }
@@ -184,15 +189,81 @@ async function history(me: Person, roomId: string, input: Input) {
 
   let before: number | null = null;
   if (input.before != null) {
+    // Keep an old cursor usable even after its author has removed the content.
     before = await db.prepare("SELECT seq FROM messages WHERE id=? AND room_id=? AND " + visible)
       .bind(id(input.before), roomId, me.id, me.id).first<number>("seq");
     if (before == null) throw new ApiError(404, "Сообщение недоступно.");
   }
-  const rows = (await db.prepare(
-    "SELECT * FROM messages WHERE room_id=? AND " + visible +
-    " AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT 51"
-  ).bind(roomId, me.id, me.id, before, before).all<MessageRow>()).results;
-  return { members, messages: rows.slice(0, 50).reverse().map(message), more: rows.length > 50 };
+  // One snapshot for the page and the invalidation counter. Private changes
+  // must never invalidate another participant's pages or reveal activity.
+  const [page, changes] = await db.batch([
+    db.prepare("SELECT * FROM messages WHERE room_id=? AND deleted_at IS NULL AND " + visible +
+      " AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT 51")
+      .bind(roomId, me.id, me.id, before, before),
+    db.prepare("SELECT COALESCE(SUM(revision),0) AS version FROM messages WHERE room_id=? AND revision>0 AND " + visible)
+      .bind(roomId, me.id, me.id),
+  ]);
+  const rows = page.results as MessageRow[];
+  const changesVersion = (changes.results[0] as { version: number }).version;
+  return { members, messages: rows.slice(0, 50).reverse().map(message), more: rows.length > 50, changesVersion };
+}
+
+const target = { roomId: z.string(), messageId: z.string(), expectedRevision: z.number().int().nonnegative() };
+const change = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("edit"), ...target, text: z.string() }),
+  z.strictObject({ action: z.literal("delete"), ...target }),
+]);
+
+export async function changeMessage(me: Person, input: unknown) {
+  const parsed = change.safeParse(input);
+  if (!parsed.success) throw new ApiError(400, "Некорректный запрос.");
+  const data = parsed.data;
+  const messageId = id(data.messageId);
+  const room = await readRoom(id(data.roomId), me.id);
+  const db = database();
+  const own = "id=? AND room_id=? AND sender_id=? AND deleted_at IS NULL";
+  const row = await db.prepare("SELECT * FROM messages WHERE " + own)
+    .bind(messageId, room.id, me.id).first<MessageRow>();
+  if (!row) throw new ApiError(404, "Сообщение недоступно.");
+  const conflict = new ApiError(409, "Сообщение изменилось. Обновите переписку.");
+  if (row.revision !== data.expectedRevision) throw conflict;
+
+  // Recheck the author, membership, room policy and revision in the write itself.
+  const guard = own + " AND revision=? AND EXISTS (SELECT 1 FROM members m JOIN rooms r ON r.id=m.room_id " +
+    "WHERE m.room_id=messages.room_id AND m.user_id=messages.sender_id AND r.settings_version=? " +
+    "AND (r.vault_owner IS NULL OR r.vault_owner=m.user_id))";
+  const args = [messageId, room.id, me.id, data.expectedRevision, room.version];
+  if (data.action === "edit") {
+    // Match the native and browser composers' UTF-16 limit, including surrogate pairs.
+    if (data.text.length > 12_000 || /[\x00\ud800-\udfff]/u.test(data.text))
+      throw new ApiError(400, "Допускается до 12 000 символов.");
+    const task = /\[SharedGPT:/i;
+    if (task.test(row.text) || task.test(data.text))
+      throw new ApiError(400, "Нельзя редактировать задания или превращать в них сообщения.");
+    if (!row.file_id && !data.text.trim()) throw new ApiError(400, "Напишите сообщение или прикрепите файл.");
+    authorizeDelivery(room, row.recipient_id, data.text, row.source, row.file_id !== null);
+    const updated = await db.prepare(
+      "UPDATE messages SET text=?,revision=revision+1,edited_at=MAX(?,created_at,COALESCE(edited_at,0)) WHERE " + guard +
+      " AND (recipient_id IS NULL OR EXISTS (SELECT 1 FROM members WHERE room_id=messages.room_id " +
+      "AND user_id=messages.recipient_id)) RETURNING *"
+    ).bind(data.text, Date.now(), ...args).first<MessageRow>();
+    if (!updated) throw conflict;
+    return { message: message(updated) };
+  }
+
+  // Retain the idempotency keys and cursor, but erase the body, original
+  // signature and all file grants. Enqueue cleanup in the same transaction.
+  const [, removed] = await db.batch([
+    db.prepare("INSERT OR IGNORE INTO discarded_files (object_id,handle,retry_at) " +
+      "SELECT COALESCE(object_id,file_id),NULL,0 FROM messages WHERE file_id IS NOT NULL AND " + guard)
+      .bind(...args),
+    db.prepare("UPDATE messages SET text='',signature='',file_id=NULL,file_name=NULL,file_size=NULL,object_id=NULL," +
+      "revision=revision+1,edited_at=NULL,deleted_at=? WHERE " + guard + " RETURNING id")
+      .bind(Date.now(), ...args),
+  ]);
+  if (!removed.results.length) throw conflict;
+  if (row.file_id) await reapRoomFiles();
+  return { ok: true };
 }
 
 export async function validateDelivery(me: Person, roomId: string, input: Input) {

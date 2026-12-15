@@ -28,6 +28,16 @@ public partial class MainWindow
 
     private void ValidateAgentDraft(string text)
     {
+        if (ComputerHelp.HasMarker(text))
+        {
+            if (selected == null || selected.Id == me.Id || current?.IsVault != false ||
+                roomSettings?.Permissions is not { Direct: true, Ai: true })
+                throw new ChatError(L.Pick("Для помощи на ПК выберите участника и проверьте права на личные задания ИИ.",
+                    "Choose a member and check your permission to send private AI tasks."));
+            if (attachment != null) throw ComputerHelp.TextOnly();
+            if (!ComputerHelp.TryParse(text, out _)) throw ComputerHelp.InvalidRequest();
+            return;
+        }
         if (!(text.StartsWith(AgentExecution.Prefix("Codex"), StringComparison.OrdinalIgnoreCase) ||
               text.StartsWith(AgentExecution.Prefix("Classic"), StringComparison.OrdinalIgnoreCase))) return;
         if (selected == null || selected.Id == me.Id || current?.IsVault != false)
@@ -65,10 +75,12 @@ public partial class MainWindow
         if (working || closed || account == null || current?.IsVault != false) return;
         string roomId = current.Id, userId = me.Id;
         var recipient = new ComboBox { MinHeight = 34, Margin = new Thickness(0, 5, 0, 6) };
-        var engine = new ComboBox { ItemsSource = new[] { "Codex", "Classic" }, SelectedIndex = 0, MinHeight = 34 };
+        var help = L.Pick("Помощь на ПК · Codex", "PC help · Codex");
+        var engine = new ComboBox { ItemsSource = new[] { "Codex", "Classic", help },
+            SelectedIndex = ComputerHelp.HasMarker(Draft.Text) ? 2 : 0, MinHeight = 34 };
         var label = L.Pick("Задание участнику", "Send a task to");
         AutomationProperties.SetName(recipient, label);
-        AutomationProperties.SetName(engine, L.Pick("Модель получателя", "Recipient’s model"));
+        AutomationProperties.SetName(engine, L.Pick("Модель или тип задания", "Model or task type"));
         foreach (var member in members.Where(m => m.Id != userId))
         {
             var item = new ComboBoxItem { Content = AgentName(member), Tag = member, ToolTip = member.Id };
@@ -84,13 +96,15 @@ public partial class MainWindow
                     engine.SelectedItem is not string model)
                     throw new ChatError(L.Pick("Выберите участника чата.", "Select a chat member."));
                 if (roomId != current?.Id || me.Id != userId) throw AgentContextChanged();
+                if (model == help && attachment != null) throw ComputerHelp.TextOnly();
                 if (attachment != null) AgentExecution.CheckFile(attachment.Name, attachment.Size);
                 var person = await VerifyAgentPeer(target.Id, attachment != null, CancellationToken.None);
                 if (person != target) throw AgentContextChanged();
                 var body = Draft.Text;
-                if (AgentExecution.TryParse(body, out _, out var existing)) body = existing;
-                else if (body.Trim() is "[SharedGPT:Codex]" or "[SharedGPT:Classic]") body = "";
-                string text = AgentExecution.Prefix(model) + "\r\n" + body;
+                if (AgentExecution.TryParse(body, out _, out var existing) || ComputerHelp.TryParse(body, out existing))
+                    body = existing;
+                else if (body.Trim() is "[SharedGPT:Codex]" or "[SharedGPT:Classic]" or ComputerHelp.Marker) body = "";
+                string text = (model == help ? ComputerHelp.Marker : AgentExecution.Prefix(model)) + "\r\n" + body;
                 if (text.Length > Draft.MaxLength) throw new ChatError(L.Pick(
                     "Сократите текст задания.", "Shorten the task text."));
                 SetAgentDraft(person, text);
@@ -127,12 +141,18 @@ public partial class MainWindow
         });
         People.Children.Add(recipient);
         People.Children.Add(engine);
-        People.Children.Add(new TextBlock
+        var hint = new TextBlock
         {
-            Text = L.Pick("Допишите задание со второй строки. Можно приложить TXT, MD, JSON или CSV в UTF-8 до 32 КиБ.",
-                "Enter the task on the second line. Optionally attach a UTF-8 TXT, MD, JSON or CSV up to 32 KiB."),
             Style = Look("Small"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0)
-        });
+        };
+        void DescribeTask() => hint.Text = engine.SelectedItem as string == help
+            ? L.Pick("Со второй строки опишите проблему на ПК получателя. Только текст. Получатель сам решит, открыть ли запрос в своём Codex.",
+                "Describe the issue on the recipient’s PC on the second line. Text only. The recipient chooses whether to open it in Codex.")
+            : L.Pick("Допишите задание со второй строки. Можно приложить TXT, MD, JSON или CSV в UTF-8 до 32 КиБ.",
+                "Enter the task on the second line. Optionally attach a UTF-8 TXT, MD, JSON or CSV up to 32 KiB.");
+        DescribeTask();
+        engine.SelectionChanged += (_, _) => DescribeTask();
+        People.Children.Add(hint);
     }
 
     private void SetAgentDraft(Person person, string text)
@@ -147,6 +167,11 @@ public partial class MainWindow
 
     private void AddAgentTaskButton(StackPanel container, ChatMessage message)
     {
+        if (ComputerHelp.HasMarker(message.Text))
+        {
+            AddComputerHelpButton(container, message);
+            return;
+        }
         if (current?.IsVault != false || message.RecipientId != me.Id || message.SenderId == me.Id ||
             !AgentExecution.TryParse(message.Text, out var model, out var task)) return;
         var review = new Button

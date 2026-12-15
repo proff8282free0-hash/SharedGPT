@@ -59,6 +59,7 @@ public partial class MainWindow
 
     private void RenderFeed(bool atEnd, bool showJump = false)
     {
+        PrepareChatImages();
         Feed.Children.Clear();
         Blank.Visibility = Vis(messages.Count == 0);
         EmptyHeading.Text = current?.IsVault == true ? L.Pick("Здесь пока нет файлов", "No files yet") : L.Pick("Пока нет сообщений", "No messages yet");
@@ -96,6 +97,7 @@ public partial class MainWindow
         if (message.Source == "ai") label += L.Pick(" · через ИИ", " · via AI");
         if (message.RecipientId is string to) label += mine ? L.Pick(" · лично · ", " · privately to ") + PersonName(to) : L.Pick(" · лично вам", " · private to you");
         var header = new DockPanel();
+        AddMessageActions(header, message);
         var stamp = new TextBlock { Text = time.ToString("HH:mm"), Style = Look("Small"), FontSize = 12, Margin = new Thickness(14, 0, 0, 0) };
         DockPanel.SetDock(stamp, Dock.Right);
         header.Children.Add(stamp);
@@ -117,6 +119,7 @@ public partial class MainWindow
         AddAgentTaskButton(body, message);
         if (message.File is Attachment file)
         {
+            AddChatImage(body, message);
             AddVoicePlayback(body, file);
             var download = new Button
             {
@@ -151,7 +154,12 @@ public partial class MainWindow
     }
     private void DraftKey(object sender, KeyEventArgs e)
     {
-        if (MatchesShortcut(ChatAction.Paste, e))
+        if (MatchesShortcut(ChatAction.NewLine, e))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) InsertLine(Draft);
+        }
+        else if (MatchesShortcut(ChatAction.Paste, e))
         {
             e.Handled = true;
             if (!e.IsRepeat) PasteAnswer(sender, e);
@@ -161,6 +169,19 @@ public partial class MainWindow
             e.Handled = true;
             if (!e.IsRepeat) OnSend(sender, e);
         }
+        // WPF AcceptsReturn must not keep an old Enter binding active after the user reassigns it.
+        else if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) e.Handled = true;
+    }
+
+    private static void InsertLine(TextBox box)
+    {
+        int start = box.SelectionStart;
+        if (box.IsReadOnly || box.MaxLength > 0 && box.Text.Length - box.SelectionLength + Environment.NewLine.Length > box.MaxLength)
+            return;
+        box.SelectedText = Environment.NewLine;
+        box.Select(start + Environment.NewLine.Length, 0);
+        int line = box.GetLineIndexFromCharacterIndex(box.CaretIndex);
+        if (line >= 0) box.ScrollToLine(line);
     }
     private async void OnSend(object sender, RoutedEventArgs e) => await SendDraft();
 

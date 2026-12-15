@@ -5,24 +5,26 @@
 <a id="ru"></a>
 ## Установка и обновление
 
-Запустите `SharedGPT-Setup-1.6.0-x64.exe` под своей учётной записью Windows. Выберите язык мастера. Для установки в стандартную папку `%LOCALAPPDATA%\Programs\SharedGPT` права администратора не нужны. Ярлык в меню «Пуск» можно отключить. Создание ярлыка на рабочем столе и запуск программы в конце установки включаются вручную.
+Запустите `SharedGPT-Setup-1.7.0-x64.exe` под своей учётной записью Windows. Выберите язык мастера. Для установки в стандартную папку `%LOCALAPPDATA%\Programs\SharedGPT` права администратора не нужны. Ярлык в меню «Пуск» можно отключить. Создание ярлыка на рабочем столе и запуск программы в конце установки включаются вручную.
 
 - **Переход с ZIP.** Закройте приложение. Оставьте прежнюю папку до завершения переноса. Установите программу в отдельную папку, откройте её и выберите «ChatGPT Classic и Codex» → «Подключить Codex» → «Подключить». Если оба модуля прошли проверку и подключение стандартное, сверьте пути и нажмите «Перенести». Перезапустите Codex. Если автоматический перенос недоступен, проверьте настройки MCP в Codex. Сам установщик не меняет подключение.
-- **Обновление установленной копии.** Завершите передачи файлов. После вашего подтверждения обновления приложение открывает мастер с параметром `/NORESTART`. Проверьте прежнюю папку и продолжите установку. Для переустановки вручную закройте приложение и запустите мастер. Если файл занят, закройте использующую его программу и повторите попытку. При сохранении пути переподключать Codex не требуется.
+- **С версии 1.5.0, 1.5.1 или 1.6.0** завершите передачи файлов и выберите **Обновления → Обновить**. Программа откроет мастер с параметром `/NORESTART`. Проверьте прежнюю папку и продолжите установку. Для перехода с 1.4.1 или переустановки закройте программу и запустите скачанный установщик вручную. Если файл занят, закройте использующую его программу и повторите попытку. При сохранении пути переподключать Codex не требуется.
+- **Начиная с установленной версии 1.7.0**, откройте **Настройки → Обновления**. Для одного выпуска нажмите **При выходе**. Для последующих автоматических обновлений включите проверки и **Обновлять файлы программы при выходе**. Дождитесь готовности файлов, завершите вход, задачи и передачи, отправьте или уберите черновики и закройте главное окно. Программа применит подходящий пакет в той же папке без мастера и после успеха перезапустится со списком изменений. Если пакет не подходит, автоматической загрузки установщика не будет. В переносимой версии кнопка **Обновить** запускает мастер.
 - **Удаление.** Если Codex подключён, сначала запустите `Отключить Codex.cmd` из папки установки и закройте Codex. Чтобы завершить сеанс на этом компьютере, выйдите из аккаунта в приложении перед удалением. Закройте приложение и удалите его через «Установленные приложения» Windows. Удаление сохраняет папку `%LOCALAPPDATA%\SharedGPTChat` с выбором языка и данными входа, если сеанс сохранён.
 
-Проверка подписи манифеста обновления и контрольной суммы загрузки выполняется в программе. Установщик не получает от этого цифровую подпись издателя Windows. При прямой загрузке используйте официальный выпуск и сверьте SHA-256 именно установщика.
+Программа проверяет подписи манифестов и контрольные суммы установщика или пакета изменений. [Подпись издателя Windows](../docs/Windows-signing.md#русский) оформляется отдельно. При прямой загрузке используйте официальный выпуск и сверьте SHA-256 именно установщика.
 
 <a id="en"></a>
 ## Install and update
 
-Run `SharedGPT-Setup-1.6.0-x64.exe` under your Windows account and choose a language. The default folder is `%LOCALAPPDATA%\Programs\SharedGPT`. Setup runs without administrator privileges. You can skip the Start menu shortcut. The desktop shortcut and launching the app at the end of setup are both opt-in.
+Run `SharedGPT-Setup-1.7.0-x64.exe` under your Windows account and choose a language. The default folder is `%LOCALAPPDATA%\Programs\SharedGPT`. Setup runs without administrator privileges. You can skip the Start menu shortcut. The desktop shortcut and launching the app at the end of setup are both opt-in.
 
-- **Moving from a ZIP.** Close the app. Keep the old folder until the connection has moved. Install into a separate folder. Open the installed app and choose **ChatGPT Classic and Codex → Connect Codex → Connect**. For standard connections with two matching, verified modules, check the paths and select **Move**. Restart Codex. If the move is unavailable, review your MCP settings in Codex. Setup itself leaves Codex settings alone.
-- **Updating an installed copy.** Finish any transfers. After you confirm the update, the app opens the wizard with `/NORESTART`. Check the previous installation folder and proceed. To reinstall manually, close the app first. If a file is in use, close the program using it and retry. Codex keeps its existing connection when the path stays the same.
+- **Moving from a ZIP.** Close the app. Keep the old folder until the connection has moved. Install into a separate folder. Open the installed app and choose **ChatGPT Classic and Codex → Connect Codex → Connect**. For a standard connection with a recognized old module and the verified current module, check the paths and select **Move**. Restart Codex. If the move is unavailable, review your MCP settings in Codex. Setup itself leaves Codex settings alone.
+- **From 1.5.0, 1.5.1 or 1.6.0**, finish transfers and choose **Updates → Update**. The app opens the wizard with `/NORESTART`. Check the previous installation folder and proceed. To upgrade from 1.4.1 or reinstall manually, close the app first and run the downloaded installer. If a file is in use, close the program using it and retry. Codex keeps its existing connection when the path stays the same.
+- **Starting with an installed 1.7.0 copy**, open **Settings → Updates**. Select **Apply on exit** for a single release. To update automatically in the future, enable checks and **Update app files on exit**. Wait until the files are ready, finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. The app applies a compatible package in the same folder without a wizard, then restarts and shows the release notes. If the package does not match, the app skips the update without downloading the installer. In a portable copy, **Update** starts the installer.
 - **Uninstalling.** If connected, run `Disconnect Codex.cmd` in the installation folder first and close Codex. Sign out in the app before uninstalling to end your session on this PC. Close the app and remove it through Windows **Installed apps**. Uninstall keeps `%LOCALAPPDATA%\SharedGPTChat`, including your language preference and any saved session.
 
-The app checks the update manifest signature and download hash. Windows publisher signing is separate. For a direct download, use the official release and check the SHA-256 listed for the installer.
+The app checks manifest signatures and hashes for the installer or patch. [Windows publisher signing](../docs/Windows-signing.md#english) is separate. For a direct download, use the official release and check the SHA-256 listed for the installer.
 
 <a id="build"></a>
 ## Build inputs / Параметры сборки
@@ -38,14 +40,14 @@ Run [Build-Setup.ps1](Build-Setup.ps1) from the repository root in PowerShell 7.
 ```powershell
 pwsh -NoProfile -File ./installer/Build-Setup.ps1 `
   -ZipPath 'C:\Release\SharedGPT-Windows-x64.zip' `
-  -ZipSha256 '<64 hex characters>' -Version 1.6.0 `
+  -ZipSha256 '<64 hex characters>' -Version 1.7.0 `
   -IsccPath 'C:\Inno Setup 6\ISCC.exe' -OutDir 'C:\Release'
 ```
 
 | ISCC | Input / Вход |
 | --- | --- |
 | `/DPayloadDir=<path>` | Absolute extraction folder / Абсолютный путь распаковки |
-| `/DReleaseVersion=1.6.0` | `x.y.z` → `x.y.z.0` in the desktop EXE |
+| `/DReleaseVersion=1.7.0` | `x.y.z` → `x.y.z.0` in the desktop EXE |
 | `/DChatSha256=<hash>` | `Общий чат GPT.exe` |
 | `/DBridgeSha256=<hash>` | `SharedGpt.Mcp.exe` |
 | `/DConnectRuSha256=<hash>` | `Подключить Codex.cmd` |

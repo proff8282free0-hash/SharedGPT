@@ -71,7 +71,9 @@ internal static partial class CodexSetup
             throw new Exception("Expected an isolated empty CODEX_HOME and the Codex CLI");
         string old = Path.Combine(root, "old", FileName);
         string next = Path.Combine(root, "new", FileName);
-        if (await ConnectCore(cli, old, null) != null) throw new Exception("First connection requested migration");
+        using (LockBridge(old, true)) { }
+        if (await Invoke(cli, "mcp", "add", Server, "--", old) == null)
+            throw new Exception("Could not register the previous release");
         string before = File.ReadAllText(config);
         var proposed = await ConnectCore(cli, next, null);
         if (proposed != new Move(old, next) || File.ReadAllText(config) != before)

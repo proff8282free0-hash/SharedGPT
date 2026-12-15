@@ -6,6 +6,8 @@ $root = Join-Path $PSScriptRoot 'obj\local-smoke'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 foreach ($file in 'App.xaml','app.ico','MainWindow.xaml','App.xaml.cs','Connections.cs','ClassicPanel.cs','ClassicAction.cs',
     'ClassicCommand.cs','ClassicDelivery.cs','ClassicMonitor.cs','ClassicSources.cs','ServiceEnglish.cs','Dialogs.cs','MainWindow.xaml.cs',
+    'AutoUpdate.cs','ChatImages.cs','ImageChecks.cs','ComputerHelp.cs','MessageActions.cs',
+    'PatchPackage.cs','PatchLauncher.cs','PatchClient.cs','PatchClientChecks.cs','PatchInstall.cs','PatchInstallChecks.cs',
     'Messages.cs','ChatClipboard.cs','Transfers.cs','Updates.cs','RoomApi.cs','RoomManagement.cs','Tutorial.cs',
     'SettingsWindow.cs','Shortcuts.cs','ThemePalette.cs','AgentExecution.cs','AgentTasks.cs','AgentTrust.cs',
     'VoiceWave.cs','VoiceWindow.cs','VoiceWhisper.cs','VoiceChecks.cs') {

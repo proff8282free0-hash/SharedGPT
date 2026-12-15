@@ -1,4 +1,5 @@
 import { getChatGPTUser } from "../../chatgpt-auth";
+import { checkViewer } from "../checkViewer";
 import { ApiError, deviceIdentity, execute, id, issueCode, redeem, siteOrigin } from "../../../lib/chat";
 import { assistantDownload, transferFile } from "../../../lib/files";
 
@@ -55,6 +56,7 @@ async function dispatch(request: Request) {
   if (auth !== null) {
     // Even a malformed or expired token must never fall back to the browser account.
     const me = await deviceIdentity(auth, input.action === "logout");
+    if (input.action === "history") checkViewer(request, me.id);
     if (input.action === "logout") return { ok: true };
     if (input.action === "issueCode" || input.action === "redeem")
       throw new ApiError(403, "Повторно войдите через браузер.");
@@ -80,6 +82,7 @@ async function dispatch(request: Request) {
   if (input.action === "redeem") return redeem(input.code);
   const user = await getChatGPTUser();
   const me = user ? { id: user.userId, name: user.fullName || "Участник " + user.userId.slice(-5) } : null;
+  if (input.action === "history") checkViewer(request, me?.id);
   if (input.action === "issueCode") return issueCode(me);
   if (input.action === "assistantSend" || input.action === "assistantTransfer" ||
       input.action === "assistantDownload" || input.action === "logout")

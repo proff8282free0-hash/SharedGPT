@@ -153,8 +153,8 @@ public partial class MainWindow : Window
         string shortcut = ShortcutText(ChatAction.Send);
         Hint(SendButton, submit, shortcut);
         ComposerHelp.Text = shortcut + (vault ? L.Pick(" для сохранения", " to save") : L.Pick(" для отправки", " to send")) +
-            L.Pick("  ·  Shift + Enter для новой строки  ·  Файл до 4 ГиБ",
-                "  ·  Shift + Enter for a new line  ·  Files up to 4 GiB");
+            "  ·  " + ShortcutText(ChatAction.NewLine) + L.Pick(" для новой строки  ·  Файл до 4 ГиБ",
+                " for a new line  ·  Files up to 4 GiB");
     }
 
     private void ApplyLabels()
@@ -261,6 +261,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        ClearChatImages();
         closed = true;
         ResetAgentTasks();
         StopUpdateChecks();
@@ -326,6 +327,12 @@ public partial class MainWindow : Window
                 await StartSession(token);
             }
         });
+        ShowInstalledNotes();
+#if !SHARED_GPT_SMOKE
+        if (Updates.UpdateFailed)
+            ShowNotice(L.Pick("Обновление не завершено. Закройте другие копии программы и Codex, затем проверьте обновления.",
+                "Update interrupted. Close other copies of the app and Codex, then check for updates."));
+#endif
     }
 
     private void OpenLogin(object sender, RoutedEventArgs e)
@@ -395,6 +402,8 @@ public partial class MainWindow : Window
 
     private void ResetAccount()
     {
+        ClearChatImages();
+        changesVersion = 0;
         ResetAgentTasks();
         if (TutorialOpen) CloseTutorial();
         timer.Stop();
@@ -484,6 +493,8 @@ public partial class MainWindow : Window
         }
         if (current?.Id != room?.Id) ResetAgentTasks();
         if (current != null) drafts[current.Id] = (Draft.Text, selected, attachment, retry);
+        ClearChatImages();
+        changesVersion = 0;
         current = room;
         members = [];
         selected = null;
@@ -575,8 +586,12 @@ public partial class MainWindow : Window
         int tail = hadMessages ? Array.FindIndex(page.Messages, m => m.Id == messages[^1].Id) : -1;
         if (hadMessages && tail < 0) RevokeAgentTrust();
 
-        // Preserve previously loaded pages. If over a page arrived while offline, switch to the new tail.
-        int overlap = hadMessages ? messages.FindIndex(m => m.Id == page.Messages.FirstOrDefault()?.Id) : -1;
+        // An edit or deletion may also invalidate a page loaded before this one.
+        bool reset = page.ChangesVersion != changesVersion;
+        changesVersion = page.ChangesVersion;
+        int overlap = reset || !hadMessages ? -1 : !page.More ? 0 :
+            messages.FindIndex(m => m.Id == page.Messages.FirstOrDefault()?.Id);
+        if (!page.More) hasEarlier = false;
         if (overlap < 0)
         {
             messages.Clear();
@@ -584,7 +599,7 @@ public partial class MainWindow : Window
             overlap = 0;
         }
         bool unchanged = messages.Skip(overlap).SequenceEqual(page.Messages);
-        if (!unchanged || peopleChanged || !hadMessages)
+        if (reset || !unchanged || peopleChanged || !hadMessages)
         {
             messages.RemoveRange(overlap, messages.Count - overlap);
             messages.AddRange(page.Messages);
@@ -598,6 +613,7 @@ public partial class MainWindow : Window
         {
             if (messages.Count == 0) return;
             var page = await account!.Read(current!.Id, messages[0].Id);
+            if (page.ChangesVersion != changesVersion) { await Refresh(); return; }
             double distance = Scroller.ExtentHeight - Scroller.VerticalOffset;
             messages.InsertRange(0, page.Messages);
             hasEarlier = page.More;

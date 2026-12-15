@@ -12,7 +12,7 @@ internal record RoomPermissions(bool Post, bool Direct, bool Files, bool Ai, boo
     public void RequireSend(bool direct, bool hasFile, string text)
     {
         var first = text.AsSpan().TrimStart();
-        bool task = first.StartsWith("[SharedGPT:Codex]", StringComparison.OrdinalIgnoreCase) ||
+        bool task = ComputerHelp.HasMarker(text) || first.StartsWith("[SharedGPT:Codex]", StringComparison.OrdinalIgnoreCase) ||
                     first.StartsWith("[SharedGPT:Classic]", StringComparison.OrdinalIgnoreCase);
         if (task && !direct)
             throw new ChatError(L.Pick("Для задания ИИ выберите одного получателя.", "Choose one recipient for an AI task."));

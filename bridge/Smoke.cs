@@ -95,6 +95,7 @@ internal static class Smoke
             File.WriteAllText(Language, "en");
             var en = Request("tools/list", new {});
             Check(!System.Text.RegularExpressions.Regex.IsMatch(en, "[А-Яа-я]"), "all tool descriptions translated");
+            Check(en.Contains("[SharedGPT:Help]") && ru.Contains("[SharedGPT:Help]"), "private help request description");
             foreach (string name in new[] {"list_chats","list_members","read_messages","download_file","send_message","transfer_file","send_local_file"})
                 Check(en.Contains("\"name\":\"" + name + "\"") && ru.Contains("\"name\":\"" + name + "\""), "same tool " + name);
             Check(Request("tools/call", new { name = "list_chats" }).Contains("sign in"), "English sign-in prompt");

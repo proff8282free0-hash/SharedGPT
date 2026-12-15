@@ -168,10 +168,12 @@ await checkMember(app, { ...all, direct: false });
 await checkMember(carol, restricted);
 const toCarol = { recipientId: meC.id };
 const toBob = { recipientId: meB.id };
+const help = "[SharedGPT:Help]\nПроверь, почему не открывается документ.";
 const task = "[SharedGPT:Codex]\nСверь текст";
 const classic = "[SharedGPT:Classic]\nПодготовь резюме";
 await chat(app, "send", draft(room.id, "Личное", toCarol), 403);
 await chat(app, "send", draft(room.id, task, toCarol), 403);
+await chat(app, "send", draft(room.id, help, toCarol), 403);
 await start(app, upload(room.id, meC.id), 403);
 await tool(bob, "send_message", draft(room.id, "Личное", toCarol), true);
 await chat(carol, "send", draft(room.id, "Общее"), 403);
@@ -196,7 +198,7 @@ await checkMember(app, { ...defaults, ai: false });
 await chat(app, "inviteCode", ref, 403);
 await chat(outsider, "join", { token: outstanding.code }, 404);
 const { message: manual } = await chat(app, "send", draft(room.id, "Вручную", toCarol));
-for (const text of [task, classic, "  [sharedgpt:codex] Задача"]) {
+for (const text of [task, classic, help, "  [sharedgpt:codex] Задача"]) {
   await chat(app, "send", draft(room.id, text, toCarol), 403);
 }
 await chat(app, "assistantSend", draft(room.id, "От помощника", toCarol), 403);
@@ -218,13 +220,21 @@ await chat(outsider, "send", draft(room.id, task, toCarol), 403);
 const { message: humanTask } = await chat(app, "send", draft(room.id, task, toCarol));
 const { message: appTask } = await chat(app, "assistantSend", draft(room.id, classic, toCarol));
 const { message: mcpTask } = await tool(bob, "send_message", draft(room.id, task, { ...toCarol, file }));
-for (const [message, text, source] of [[humanTask, task, "chat"], [appTask, classic, "ai"], [mcpTask, task, "ai"]]) {
+await chat(app, "send", draft(room.id, help), 400);
+for (const invalid of ["[SharedGPT:Help] текст", "[SharedGPT:Help]\n ", " " + help, help + "\u202e"]) {
+  await chat(app, "send", draft(room.id, invalid, toCarol), 400);
+}
+await chat(app, "send", draft(room.id, help, { ...toCarol, file }), 400);
+await tool(bob, "send_message", draft(room.id, help, { ...toCarol, fileId: mcpTask.file.id }), true);
+await start(app, upload(room.id, meC.id, help), 400);
+const { message: helpTicket } = await tool(bob, "send_message", draft(room.id, help, toCarol));
+for (const [message, text, source] of [[helpTicket, help, "ai"], [humanTask, task, "chat"], [appTask, classic, "ai"], [mcpTask, task, "ai"]]) {
   assert.equal(message.senderId, meB.id);
   assert.equal(message.recipientId, meC.id);
   assert.equal(message.source, source);
   assert.equal(message.text, text);
 }
-assert.deepEqual(await history(carol), [group, direct, manual, humanTask, appTask, mcpTask]);
+assert.deepEqual(await history(carol), [group, direct, manual, humanTask, appTask, mcpTask, helpTicket]);
 assert.deepEqual((await tool(owner, "read_messages", ref)).messages, [group]);
 await chat(owner, "history", { ...ref, before: mcpTask.id }, 404);
 await chat(outsider, "history", ref, 403);
@@ -254,7 +264,7 @@ for (const uploadId of [pending, ready]) {
   assert.ok((await json(app, "/api/files", { action: "abort", uploadId })).ok);
 }
 await tool(bob, "transfer_file", { action: "abort", uploadId: viaAI });
-assert.deepEqual(await history(carol), [group, direct, manual, humanTask, appTask, mcpTask]);
+assert.deepEqual(await history(carol), [group, direct, manual, humanTask, appTask, mcpTask, helpTicket]);
 assert.deepEqual(await chat(app, "download", original), file);
 await change({ overrides: [override(meB.id, { files: true })] });
 await checkMember(app, defaults);
