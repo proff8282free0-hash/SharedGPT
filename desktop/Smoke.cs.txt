@@ -10,6 +10,45 @@ using System.Windows.Threading;
 
 namespace SharedChat;
 
+#if !SHARED_GPT_SMOKE
+#error The WPF smoke project must not call the real update service.
+#endif
+
+// For UI tests only. No package is written or executed, no GitHub request is made.
+internal static class UpdateSmoke
+{
+    internal static Version Current => Updates.Current;
+    internal static bool IsInstalled => false;
+    internal static UpdateInfo? Next;
+    internal static Exception? Failure;
+    internal static Action? DuringDownload;
+    internal static int Checks, Downloads, Launches, Discards;
+
+    internal static Task<UpdateInfo?> CheckAsync(CancellationToken token)
+    {
+        Checks++;
+        return Failure == null ? Task.FromResult(Next) : Task.FromException<UpdateInfo?>(Failure);
+    }
+
+    internal static async Task<string> DownloadAsync(UpdateInfo update, IProgress<int> progress, CancellationToken token)
+    {
+        Downloads++;
+        progress.Report(50);
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        DuringDownload?.Invoke();
+        token.ThrowIfCancellationRequested();
+        return "mock-package";
+    }
+
+    internal static void Launch(string path, UpdateInfo update)
+    {
+        Launches++;
+        throw new IOException("test setup rejected");
+    }
+
+    internal static void Discard(string path) => Discards++;
+}
+
 class Smoke
 {
     [STAThread]
@@ -74,6 +113,56 @@ public partial class MainWindow
         }
 
         Snapshot("sign-in");
+        StartUpdateChecks();
+        string version = UpdateSmoke.Current.ToString();
+        if (SignInUpdates.Content?.ToString() != "Обновления · " + version ||
+            ShellUpdates.Content?.ToString() != SignInUpdates.Content?.ToString())
+            throw new Exception("missing update entry");
+        UpdateSmoke.Failure = new HttpRequestException("private URL");
+        await CheckUpdates(true);
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("Установка и удаление") ||
+            DialogInfo.Text.Contains("private URL") || confirmAction != null)
+            throw new Exception("offline release notes or update error");
+        var choice = (System.Windows.Controls.CheckBox)People.Children[0];
+        choice.IsChecked = false;
+        ToggleUpdateChecks(choice, new RoutedEventArgs());
+        int checks = UpdateSmoke.Checks;
+        await CheckUpdates();
+        if (updateTimer.IsEnabled || UpdateSmoke.Checks != checks || File.ReadAllText(UpdateSetting) != "off")
+            throw new Exception("background update opt-out");
+        Dismiss();
+        UpdateSmoke.Failure = null;
+        UpdateSmoke.Next = new UpdateInfo(new Version(9, 0, 0), 1024, new string('a', 64), "Новая функция", "New feature");
+        await CheckUpdates(true);
+        if (Confirm.Content?.ToString() != "Обновить" || !DialogInfo.Text.Contains("Новая функция") ||
+            Alternate.Content?.ToString() != "Отложить" || UpdateSmoke.Downloads != 0 || !DialogInfo.Text.Contains("ZIP"))
+            throw new Exception("update prompt must require explicit consent");
+        Snapshot("updates");
+        Draft.Text = "Не потерять";
+        try { await confirmAction!(); throw new Exception("accepted pending draft"); }
+        catch (ChatError) { }
+        if (UpdateSmoke.Downloads != 0 || Draft.Text != "Не потерять") throw new Exception("draft changed");
+        Draft.Clear();
+        classicJob = new CancellationTokenSource();
+        try { await confirmAction!(); throw new Exception("accepted active Classic request"); }
+        catch (ChatError) { }
+        finally { classicJob.Dispose(); classicJob = null; }
+        UpdateSmoke.DuringDownload = () =>
+        {
+            if (TransferPercent.Text != "50%") throw new Exception("missing update progress");
+            CancelTransfer(this, new RoutedEventArgs());
+        };
+        try { await confirmAction!(); throw new Exception("ignored update cancellation"); }
+        catch (ChatError ex) when (ex.Message.Contains("отменено")) { }
+        if (transfer != null || UpdateSmoke.Launches != 0 || UpdateSmoke.Downloads != 1)
+            throw new Exception("canceled update launched or transfer left active");
+        UpdateSmoke.DuringDownload = null;
+        try { await confirmAction!(); throw new Exception("expected setup failure"); }
+        catch (ChatError) { }
+        if (closed || UpdateSmoke.Launches != 1 || UpdateSmoke.Discards != 1)
+            throw new Exception("setup failure closed app or retained download");
+        Dismiss();
+        Console.WriteLine("OK offline release notes, manual update consent, draft and Classic guards, cancellation and launch failure");
         const string serviceError = "Файл недоступен.";
         if (L.English || L.Service(serviceError) != serviceError ||
             SignInLanguage.Content?.ToString() != "English" || ShellLanguage.Content?.ToString() != "English")
@@ -90,6 +179,14 @@ public partial class MainWindow
                     string.IsNullOrWhiteSpace(english.LoginHint.Text) || L.Service(serviceError) != "This file is unavailable.")
                     throw new Exception("English sign-in or error translation failed");
                 Snapshot("sign-in-en", english);
+                english.StartUpdateChecks();
+                if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
+                await english.CheckUpdates(true);
+                if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
+                    !english.DialogInfo.Text.Contains("Install and uninstall") || english.DialogInfo.Text.Contains("Новая функция"))
+                    throw new Exception("English release notes");
+                Snapshot("updates-en", english);
+                english.Dismiss();
                 english.OnHelp(english, new RoutedEventArgs());
                 Snapshot("help-en", english);
                 english.Dismiss();
@@ -97,7 +194,12 @@ public partial class MainWindow
             }
             finally { english.Close(); }
         }
-        finally { L.English = false; }
+        finally { L.English = false; File.Delete(UpdateSetting); }
+        UpdateSmoke.Next = null;
+        await CheckUpdates(true);
+        if (confirmAction != null || !DialogInfo.Text.Contains("Новых версий не найдено"))
+            throw new Exception("no-update status missing");
+        Dismiss();
         Console.WriteLine("OK isolated English window, localized service errors, RU/EN language controls and restoration");
         Console.WriteLine("OK WPF initialization and initial layout");
         OnHelp(this, new RoutedEventArgs());

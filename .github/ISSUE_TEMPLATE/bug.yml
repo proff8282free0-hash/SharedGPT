@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: "App version, OS and language · Версия, ОС и язык"
-      placeholder: "1.4.1, Windows 11 x64, English"
+      placeholder: "1.5.0, Windows 11 x64, English"
     validations:
       required: true
   - type: textarea

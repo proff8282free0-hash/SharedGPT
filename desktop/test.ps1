@@ -6,7 +6,7 @@ $root = Join-Path $PSScriptRoot 'obj\local-smoke'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 foreach ($file in 'App.xaml','app.ico','MainWindow.xaml','App.xaml.cs','Connections.cs','ClassicPanel.cs','ClassicAction.cs',
     'ClassicCommand.cs','ClassicDelivery.cs','ClassicMonitor.cs','ClassicSources.cs','ServiceEnglish.cs','Dialogs.cs','MainWindow.xaml.cs',
-    'Messages.cs','Transfers.cs') {
+    'Messages.cs','Transfers.cs','Updates.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file) -Force
 }
 $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ChatService.cs'))
@@ -17,6 +17,13 @@ $locale = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Language.cs'))
 $locale = $locale.Replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)', 'AppContext.BaseDirectory')
 if ($locale -match 'LocalApplicationData' -or $locale -notmatch 'AppContext\.BaseDirectory') { throw 'Language settings must stay inside the local smoke project' }
 [IO.File]::WriteAllText((Join-Path $root 'Language.cs'),$locale,$utf8)
+$updates = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'UpdateUi.cs'))
+$updates = $updates.Replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)', 'AppContext.BaseDirectory')
+if ($updates -match 'LocalApplicationData' -or $updates -notmatch 'AppContext\.BaseDirectory' -or
+    $updates -notmatch 'using UpdateService = SharedChat.UpdateSmoke;') { throw 'Update checks must use local smoke settings and a fake service' }
+[IO.File]::WriteAllText((Join-Path $root 'UpdateUi.cs'),$updates,$utf8)
+$version = ([xml](Get-Content (Join-Path $PSScriptRoot 'SharedChat.csproj') -Raw)).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable version for the smoke project' }
 $proj = @'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -25,13 +32,15 @@ $proj = @'
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>SHARED_GPT_SMOKE</DefineConstants>
+    <Version>RELEASE_VERSION</Version>
     <RootNamespace>SharedChat</RootNamespace>
     <StartupObject>SharedChat.Smoke</StartupObject>
   </PropertyGroup>
   <ItemGroup><Resource Include="app.ico"/></ItemGroup>
 </Project>
 '@
-[IO.File]::WriteAllText((Join-Path $root 'Smoke.csproj'),$proj,$utf8)
+[IO.File]::WriteAllText((Join-Path $root 'Smoke.csproj'),$proj.Replace('RELEASE_VERSION',$version),$utf8)
 foreach ($test in 'Smoke.cs','CommandTests.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot ($test + '.txt')) -Destination (Join-Path $root $test) -Force
 }

@@ -52,6 +52,7 @@
    </Grid>
    <Grid Grid.Column="1" Margin="35,15" MaxWidth="385">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <Button x:Name="SignInUpdates" Style="{StaticResource Bare}" Click="OnUpdates" FontSize="13" HorizontalAlignment="Left"/>
     <Button x:Name="SignInLanguage" Style="{StaticResource LanguageSwitch}" Click="OnLanguage"/>
     <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,6,0,20">
      <TextBlock x:Name="LoginTitle" Style="{StaticResource Title}" FontSize="30" Margin="0,0,0,10"/>
@@ -114,7 +115,8 @@
        </StackPanel>
       </DockPanel>
      </Border>
-     <Button x:Name="HelpButton" DockPanel.Dock="Bottom" Style="{StaticResource Bare}" Click="OnHelp" HorizontalAlignment="Left" Margin="0,6,0,10"/>
+     <Button x:Name="ShellUpdates" DockPanel.Dock="Bottom" Style="{StaticResource Bare}" Click="OnUpdates" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+     <Button x:Name="HelpButton" DockPanel.Dock="Bottom" Style="{StaticResource Bare}" Click="OnHelp" HorizontalAlignment="Left" Margin="0,6,0,2"/>
      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Rooms"/></ScrollViewer>
     </DockPanel>
    </Border>

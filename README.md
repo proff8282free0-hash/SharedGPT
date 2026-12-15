@@ -9,8 +9,8 @@
 Invite your team to a room with a code. Share messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip"><img src="docs/download.svg" width="300" alt="Download for Windows x64"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.4.1">v1.4.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip">SharedGPT-Windows-x64.zip</a>　·　53.8 MiB　·　<a href="docs/releases/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SharedGPT-Setup-1.5.0-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.5.0">What’s new in 1.5.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SHA256SUMS.txt">SHA-256</a>
 </p>
 
 <p align="center">
@@ -19,12 +19,20 @@ Invite your team to a room with a code. Share messages, AI answers and files up 
 
 ## Start your first chat
 
-1. **Open the app.** Both executables are unsigned. Check the [ZIP checksum](docs/releases/SHA256SUMS.txt), extract all eight files together and run `Общий чат GPT.exe`. Select **English** if needed.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.5.0-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
 
 [Setup guide](https://github.com/proff8282free0-hash/SharedGPT/wiki/Quick-start) · [Troubleshooting](https://github.com/proff8282free0-hash/SharedGPT/wiki/Troubleshooting)
+
+## Updates
+
+**Coming from 1.4.1?** Install 1.5.0 manually. Sign in with the same account to keep your chats. If Codex uses the old ZIP folder, run `Disconnect Codex.cmd` there before switching folders, then reconnect from the installed app. [Installation and removal](installer/README.md#en)
+
+Select **Updates · 1.5.0** on the sign-in screen or in the sidebar to see the current version and release notes. When a new stable release is available, review the changes and choose **Update** or **Later**. **Update** opens the installer. To stay portable, download the new ZIP manually.
+
+The app verifies signed update information and checks the installer’s SHA-256. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SHA256SUMS.txt).
 
 ## Send a file from Classic or Codex
 

@@ -1,0 +1,163 @@
+// Compile with Updates.cs as a temporary net10.0-windows console project.
+// Ephemeral ECDSA key, memory-only transport, temporary package bytes. Never launches Setup.
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace SharedChat;
+
+internal static class UpdateTests
+{
+    private const string Repo = "https://github.com/proff8282free0-hash/SharedGPT/releases/";
+    private const string Manifest = Repo + "latest/download/SharedGPT-update.json";
+    private const string Download = Repo + "download/v1.6.2/SharedGPT-Setup-1.6.2-x64.exe";
+    private const string Asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/test";
+    private static int checks;
+
+    private static void Assert(bool condition)
+    {
+        if (!condition) throw new Exception($"Update test {checks + 1} failed.");
+        checks++;
+    }
+
+    private static async Task Reject<T>(Func<Task> run) where T : Exception
+    {
+        try { await run(); }
+        catch (T) { checks++; return; }
+        throw new Exception("Expected " + typeof(T).Name);
+    }
+
+    private sealed class Mock : HttpMessageHandler
+    {
+        public readonly Queue<(string Url, HttpResponseMessage Result)> Replies = new();
+        public void Add(string url, byte[] data) =>
+            Replies.Enqueue((url, new HttpResponseMessage { Content = new ByteArrayContent(data) }));
+        public void Redirect(string url, string target) =>
+            Replies.Enqueue((url, new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri(target) } }));
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var (url, reply) = Replies.Dequeue();
+            Assert(req.Method == HttpMethod.Get && req.RequestUri?.AbsoluteUri == url);
+            Assert(req.Headers.Authorization == null && !req.Headers.Contains("Cookie"));
+            return Task.FromResult(reply);
+        }
+    }
+
+    private sealed class ProgressSink(Action<int> callback) : IProgress<int>
+    {
+        public void Report(int value) => callback(value);
+    }
+
+    public static async Task Main()
+    {
+        string cache = Directory.CreateTempSubdirectory("SharedGPT-UpdateTests-").FullName;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var mock = new Mock();
+        using var http = new HttpClient(mock);
+        var client = new UpdateClient(http, Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), new Version(1, 5, 0), cache);
+        var bytes = RandomNumberGenerator.GetBytes(200001);
+        string digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        byte[] Sign(string version = "1.6.2", long? size = null, string? sha = null, bool tamper = false)
+        {
+            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                version, size = size ?? bytes.Length, sha256 = sha ?? digest, notesRu = "Выпуск", notesEn = "Release"
+            });
+            byte[] signature = key.SignData(payload, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            if (tamper) payload[^4] ^= 1;
+            return JsonSerializer.SerializeToUtf8Bytes(new { payload, signature });
+        }
+        Task<UpdateInfo?> Check() => client.CheckAsync(default);
+        mock.Replies.Enqueue((Manifest, new HttpResponseMessage(HttpStatusCode.NotFound)));
+        Assert(await Check() == null);
+        foreach (var old in new[] { "1.4.1", "1.5.0" })
+        {
+            mock.Add(Manifest, Sign(old));
+            Assert(await Check() == null);
+        }
+        foreach (var rejected in new[] { "1.6", "1.6.2.0", "1.6.2-beta", "01.6.2", "1.6.2/other", "1.6.2 " })
+        {
+            mock.Add(Manifest, Sign(rejected));
+            await Reject<InvalidDataException>(Check);
+        }
+        foreach (var bad in new[] { Sign(size: 0), Sign(size: 536870913), Sign(sha: new string('G', 64)), "{"u8.ToArray() })
+        {
+            mock.Add(Manifest, bad);
+            await Reject<InvalidDataException>(Check);
+        }
+        mock.Add(Manifest, Sign(tamper: true));
+        await Reject<CryptographicException>(Check);
+        mock.Add(Manifest, "null"u8.ToArray());
+        await Reject<CryptographicException>(Check);
+        mock.Add(Manifest, new byte[65537]);
+        await Reject<HttpRequestException>(Check);
+        foreach (var target in new[] { "http://github.com/", "https://github.com/other/",
+            "https://example.test/", "https://release-assets.githubusercontent.com:8443/" })
+        {
+            mock.Redirect(Manifest, target);
+            await Reject<InvalidDataException>(Check);
+        }
+        for (int i = 0; i < 5; i++) mock.Redirect(Manifest, Manifest);
+        await Reject<HttpRequestException>(Check);
+        string location = Repo + "download/v1.6.2/SharedGPT-update.json";
+        mock.Redirect(Manifest, location);
+        mock.Redirect(location, Asset);
+        mock.Add(Asset, Sign());
+        var next = await Check() ?? throw new Exception("Update required.");
+        Assert(next.Version == new Version(1, 6, 2) && next.Size == bytes.LongLength && next.Sha256 == digest &&
+            next.NotesRu == "Выпуск" && next.NotesEn == "Release");
+
+        var progress = new List<int>();
+        var report = new ProgressSink(progress.Add);
+        Task<string> DownloadPackage() => client.DownloadAsync(next, report, default);
+        await Reject<InvalidDataException>(() => client.DownloadAsync(next with { Size = 1 }, report, default));
+        mock.Add(Download, bytes[..^1]);
+        await Reject<InvalidDataException>(DownloadPackage);
+        mock.Add(Download, new byte[bytes.Length]);
+        await Reject<InvalidDataException>(DownloadPackage);
+        using var cancel = new CancellationTokenSource();
+        mock.Add(Download, bytes);
+        await Reject<OperationCanceledException>(() => client.DownloadAsync(next,
+            new ProgressSink(n => { if (n > 0) cancel.Cancel(); }), cancel.Token));
+        Assert(!Directory.EnumerateFileSystemEntries(cache).Any());
+
+        progress.Clear();
+        mock.Redirect(Download, Asset);
+        mock.Add(Asset, bytes);
+        string obsolete = Path.Combine(cache, $"SharedGPT-{Guid.NewGuid():N}.exe.part");
+        string unrelated = Path.Combine(cache, "SharedGPT-custom.exe");
+        string backup = Path.Combine(cache, $"SharedGPT-{Guid.NewGuid():N}.backup.exe");
+        string recent = Path.Combine(cache, $"SharedGPT-{Guid.NewGuid():N}.exe");
+        foreach (var file in new[] { obsolete, unrelated, backup, recent }) File.WriteAllText(file, "test");
+        foreach (var file in new[] { obsolete, unrelated, backup }) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
+        string path = await DownloadPackage();
+        Assert(!File.Exists(obsolete) && File.Exists(unrelated) && File.Exists(recent));
+        Assert(File.Exists(backup));
+        File.Delete(backup);
+        File.Delete(unrelated);
+        File.Delete(recent);
+        Assert(Path.GetDirectoryName(path) == cache && Path.GetExtension(path) == ".exe");
+        Assert(progress[0] == 0 && progress[^1] == 100 && progress.SequenceEqual(progress.Order()));
+        Assert(File.ReadAllBytes(path).SequenceEqual(bytes));
+        Assert(File.ReadAllText(path + ":Zone.Identifier").Contains("ZoneId=3"));
+        using (var locked = client.OpenVerified(path, next))
+            await Reject<IOException>(() => File.WriteAllBytesAsync(path, new byte[bytes.Length]));
+        File.WriteAllBytes(path, new byte[bytes.Length]);
+        await Reject<InvalidDataException>(() => Task.FromResult(client.OpenVerified(path, next)));
+        mock.Add(Download, bytes);
+        string retry = await DownloadPackage();
+        Assert(path != retry);
+        client.Discard(path);
+        Assert(!File.Exists(path) && File.Exists(retry));
+        await Reject<InvalidDataException>(() => Task.FromResult(client.OpenVerified(retry, next with { })));
+        client.Discard(retry);
+        Assert(mock.Replies.Count == 0 && !Directory.EnumerateFileSystemEntries(cache).Any());
+        Directory.Delete(cache);
+        Console.WriteLine($"PASS updater {checks} checks. No external requests or launched programs.");
+    }
+}

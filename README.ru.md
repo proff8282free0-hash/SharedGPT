@@ -9,8 +9,8 @@
 Создайте чат для команды и пригласите участников по коду. Делитесь сообщениями, ответами ИИ и файлами до **4 ГиБ** со всей группой или лично с одним человеком. Каждый входит под своим аккаунтом ChatGPT.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip"><img src="docs/download-ru.svg" width="300" alt="Скачать для Windows x64"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.4.1">v1.4.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip">SharedGPT-Windows-x64.zip</a>　·　53,8 МиБ　·　<a href="docs/releases/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SharedGPT-Setup-1.5.0-x64.exe"><img src="docs/download-ru.svg" width="300" alt="Скачать установщик для Windows x64"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.5.0">Что нового в 1.5.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SharedGPT-Windows-x64.zip">Переносимая версия ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SHA256SUMS.txt">SHA-256</a>
 </p>
 
 <p align="center">
@@ -19,12 +19,20 @@
 
 ## Как начать общение
 
-1. **Запустите программу.** Оба EXE без цифровой подписи. Сверьте [контрольную сумму ZIP](docs/releases/SHA256SUMS.txt), распакуйте все восемь файлов в одну папку и запустите `Общий чат GPT.exe`.
+1. **Установите программу для своей учётной записи Windows.** Запустите `SharedGPT-Setup-1.5.0-x64.exe` и откройте **Общий чат GPT** через «Пуск». Если выбрали ZIP, распакуйте все восемь файлов в одну папку и запустите `Общий чат GPT.exe`.
 2. **Войдите через ChatGPT.** Получите в браузере **личный код из 10 символов** и введите его в программе. Никому не передавайте этот код.
 3. **Пригласите команду.** Нажмите **Новый чат → Создать чат → Пригласить → Создать код чата**. Передайте участникам **приглашение из 16 символов**. Им нужно выбрать **Войти по коду** и подтвердить название чата.
 4. **Выберите получателя.** По умолчанию выбран вариант **Всем в чате**. Для личной отправки выберите участника и прикрепите файл.
 
 [Пошаговая инструкция](https://github.com/proff8282free0-hash/SharedGPT/wiki/Quick-start-RU) · [Решение проблем](https://github.com/proff8282free0-hash/SharedGPT/wiki/Troubleshooting-RU)
+
+## Как обновить программу
+
+**Переходите с 1.4.1?** Установите 1.5.0 вручную. Войдите в прежний аккаунт, чтобы открыть свои чаты. Если Codex подключён к старой папке ZIP, перед сменой папки запустите в ней `Отключить Codex.cmd`, затем подключите модуль из установленной программы. [Установка и удаление](installer/README.md#ru)
+
+Нажмите **Обновления · 1.5.0** на экране входа или в боковой панели, чтобы увидеть версию и список изменений. Когда появится новый стабильный выпуск, прочитайте, что изменилось, и выберите **Обновить** или **Отложить**. Кнопка **Обновить** открывает мастер установки. Чтобы сохранить переносимую версию, скачайте свежий ZIP вручную.
+
+Программа проверяет подпись сведений об обновлении и контрольную сумму установщика. Установщик и оба EXE не имеют подписи издателя Windows. При запуске Windows может показать предупреждение. При ручной загрузке [сверьте контрольные суммы](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.5.0/SHA256SUMS.txt).
 
 ## Как отправить файл из Classic или Codex
 

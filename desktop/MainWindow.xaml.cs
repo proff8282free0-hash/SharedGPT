@@ -76,6 +76,7 @@ public partial class MainWindow : Window
 
     private void ApplyLabels()
     {
+        ApplyUpdateLabels();
         SignInLanguage.ToolTip = ShellLanguage.ToolTip = L.Pick("Switch to English", "Переключиться на русский");
         LoginBrand.Text = ShellBrand.Text = Title;
         WelcomeTag.Text = L.Pick("Общайтесь вместе", "Chat together");
@@ -166,6 +167,7 @@ public partial class MainWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         closed = true;
+        StopUpdateChecks();
         DisconnectClassic();
         activePoll?.Cancel();
         timer.Stop();
@@ -218,6 +220,7 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        StartUpdateChecks();
         await Run(async () =>
         {
             string? token = SessionStorage.Read();

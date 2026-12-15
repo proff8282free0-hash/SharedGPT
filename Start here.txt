@@ -1,8 +1,9 @@
-Shared GPT Chat  •  Windows x64  •  Version 1.4.1
+Shared GPT Chat  •  Windows x64  •  Version 1.5.0
 
 GET STARTED
 
-Extract all files to a permanent folder. Each person uses their own copy and account. Launch “Общий чат GPT.exe” (the chat bubble icon). You do not need to start SharedGpt.Mcp.exe yourself.
+• If you used the installer, open Shared GPT Chat from the Start menu. Setup installs the app for your Windows account in %LOCALAPPDATA%\Programs\SharedGPT by default.
+• If you downloaded the ZIP, extract all eight files to one permanent folder. Open “Общий чат GPT.exe” (the chat bubble icon). You do not need to start SharedGpt.Mcp.exe yourself.
 
 The app starts in Russian on a Russian system and in English elsewhere. The button on the sign-in screen and in the main window switches between English and Русский. Your choice is saved on this computer. The website has a separate language setting. Chat content, display names and filenames stay in the original language.
 
@@ -11,6 +12,18 @@ The app starts in Russian on a Russian system and in English elsewhere. The butt
 3. To join, select “Join with a code”, enter the chat code, choose “Check code”, check the chat name and confirm. Hyphens are optional. If you have already joined on the website, press F5 in the Windows app.
 
 Only share the 16-character invitation code. Anyone who signs in with it can join and read the shared history. It lasts seven days. Replacing or revoking the invitation stops further use of the old one. Existing members keep their access. The 10-character desktop sign-in code is private. So is an optional personal plugin pairing code starting with AI-. Both expire in three minutes. Keep them out of messages and AI prompts.
+
+VERSION AND UPDATES
+
+Upgrading from 1.4.1 takes one manual step. Finish any transfers and close the app. If Codex uses the old folder and the path will change, run “Disconnect Codex.cmd” there first. Close Codex. Run SharedGPT-Setup-1.5.0-x64.exe and reconnect Codex from the new folder. Sign in with the same account to keep your chats.
+
+In version 1.5.0, select “Updates · 1.5.0” on the sign-in screen or in the sidebar to see the installed version and what changed. The app checks GitHub for a newer stable release. You can turn off automatic checks in the same window.
+
+When an update is available, review its release notes. Choose “Later” to keep working, or finish your transfers and select “Update”. The app checks the signature on the update information and verifies the download against its checksum. Follow the setup wizard and reopen the app.
+
+“Update” also runs the installer if you launched the ZIP copy. To stay portable, download the new ZIP manually, close the app and Codex, and replace all eight files in the original folder.
+
+Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/latest. The installer and both EXEs in version 1.5.0 lack Windows publisher signatures. Windows may show a warning when you run them.
 
 SEND FROM CHATGPT CLASSIC
 
@@ -45,7 +58,7 @@ CONNECT CODEX
 
 1. Install Codex for Windows. In Shared GPT Chat choose “ChatGPT Classic and Codex” → “Connect Codex” and confirm. For a CLI-only installation use “Connect Codex.cmd”.
 2. Open a new Codex conversation. Try “Show my chats using shared-gpt-chat”. Codex uses the account signed in to the desktop app. To send a file, specify the room, the person and the full local path. Check the recipient, filename, size and message in the Windows confirmation. Keep Codex open until delivery finishes.
-3. Use “Disconnect Codex.cmd” before moving this folder. To update, close the apps and replace all files in the original folder. If you moved it, reconnect Codex.
+3. Run “Disconnect Codex.cmd” from this folder before moving or removing this copy. Reconnect Codex from the new folder if the path changes.
 
 FILES AND PRIVACY
 
@@ -54,5 +67,7 @@ Outside the Classic panel, a new message normally goes to the whole chat. For a 
 You can also use https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/ in a browser. Where supported, the ChatGPT in-app browser can expose site tools while this page is open. Check the confirmation before sending. You can add files to AI Files for later forwarding by your connected tools.
 
 Sign out to end the desktop session and the local Codex module's access. The desktop session lasts up to 30 days. On shared PCs, sign out in the browser as well. If you separately paired a personal Classic plugin, revoke its access at https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/?classic=1. Manage any separately installed cloud plugin in ChatGPT settings.
+
+Before uninstalling, sign out, disconnect the Codex module and close both apps. Remove the installed copy from Apps in Windows Settings. The uninstaller keeps your local preferences and does not sign you out. Your account retains access to chats and files on the server.
 
 Internet access is required. The server stores messages and files. Private messages are visible in the app only to the sender and recipient. There is no end-to-end encryption. Never share passwords, API keys or private access codes.
