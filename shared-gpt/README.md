@@ -12,7 +12,7 @@ This is the server and browser interface for [SharedGPT](../README.md). See the 
 
 The public source snapshot replaces the private deployment manifest with [hosting.example.json](hosting.example.json). The Vite configuration expects `.openai/hosting.json`. In an authorized build environment the example is copied to that path and the placeholder is replaced with the environment's own project ID. The actual manifest and local state are ignored by Git.
 
-The 1.4 build uses Node.js 22.13 or later and the committed npm lockfile. Local tests simulate gateway identity only on loopback. A local Worker must never be exposed as a public service. The production host is part of the origin checks in both the client and the server.
+The 1.4.1 build uses Node.js 22.19 or later and the committed npm lockfile. Local tests simulate gateway identity only on loopback. A local Worker must never be exposed as a public service. The production host is part of the origin checks in both the client and the server.
 
 ## Русский
 

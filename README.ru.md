@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip"><img src="docs/download-ru.svg" width="300" alt="Скачать для Windows x64"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.4.0">v1.4.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip">SharedGPT-Windows-x64.zip</a>　·　53,8 МиБ　·　<a href="docs/releases/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.4.1">v1.4.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/latest/download/SharedGPT-Windows-x64.zip">SharedGPT-Windows-x64.zip</a>　·　53,8 МиБ　·　<a href="docs/releases/SHA256SUMS.txt">SHA-256</a>
 </p>
 
 <p align="center">

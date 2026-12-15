@@ -1,7 +1,7 @@
 "use client";
 import {useLanguage, LanguagePicker} from "./Language";
 import {translateError} from "./labels";
-import {useEffect,useRef,useState, type ReactNode} from "react";
+import {useEffect,useEffectEvent,useRef,useState, type ReactNode} from "react";
 import {discard, MAX_FILE_BYTES, upload, type Checkpoint, type Progress} from "./transfer";
 import {AtSign, Check, ChevronDown, CircleAlert, Clipboard, CodeXml, Copy, Download, FileText, FolderLock, KeyRound, LockKeyhole, LogOut, Menu, MessageCircle, Monitor, Paperclip, Plus, Search, Send, Sparkles, UserRoundPlus, Users, X} from "lucide-react";
 
@@ -219,17 +219,22 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
     const draft=drafts.current.get(r.id);setText(draft?.text||"");setFile(draft?.file);setTo(r.isVault?"":draft?.to||"");setAssigned("");
     active.current=r.id;request.current=draft?.requestId||"";setRoom(r);setReady(false);setMsgs([]);setMembers([]);setMore(false);setSyncError("");setError("");
   }
-  async function load(){
-    try{
-      const data=await api<{me:User,rooms:Room[]}>("home");setMe(data.me);setRooms(data.rooms);
-      const first=data.rooms.find(r=>!r.isVault)??data.rooms[0];
-      if(first&&!active.current)select(first);
-      if(desktop)open("device");
-      else if(classic)open("classic");
-      else if(join){setValue(join);setDialog("join");await preview(join)}
-    }catch(e){report(e)}
-  }
-  useEffect(()=>{if(signed)void load()},[signed]);
+  const onHomeLoaded=useEffectEvent(async (data:{me:User,rooms:Room[]})=>{
+    setMe(data.me);setRooms(data.rooms);
+    const first=data.rooms.find(r=>!r.isVault)??data.rooms[0];
+    if(first&&!active.current)select(first);
+    if(desktop)open("device");
+    else if(classic)open("classic");
+    else if(join){setValue(join);setDialog("join");await preview(join)}
+  });
+  useEffect(()=>{
+    if(!signed)return;
+    let cancelled=false;
+    void api<{me:User,rooms:Room[]}>("home")
+      .then(data=>{if(!cancelled)return onHomeLoaded(data)})
+      .catch(e=>{if(!cancelled)setError(err(e))});
+    return ()=>{cancelled=true};
+  },[signed]);
   const rid=room?.id;
   useEffect(()=>{
     if(!rid)return;

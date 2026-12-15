@@ -1,6 +1,6 @@
 // Windows x64. Start from any directory after building shared-gpt and the bridge.
 // A short-lived loopback adapter avoids Wrangler's live reload and connects only to dispatchFetch.
-import { Miniflare } from "../shared-gpt/node_modules/miniflare/dist/src/index.js";
+import { Miniflare, convertV4MiniflareOptions } from "../shared-gpt/node_modules/miniflare/dist/src/index.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ const config = JSON.parse(readFileSync(join(root, "wrangler.json"), "utf8"));
 const all = readdirSync(root, { recursive: true });
 const files = [config.main, ...all.filter(f => f.endsWith(".js") && f !== config.main)];
 const host = "127.0.0.1";
-const worker = new Miniflare({
+const worker = new Miniflare(convertV4MiniflareOptions({
   cf: false, host, port: 0,
   unsafeDevRegistryPath: join(base, "..", "work", "registry-" + randomUUID()),
   compatibilityDate: config.compatibility_date,
@@ -26,7 +26,7 @@ const worker = new Miniflare({
   modules: files.map(f => ({
     type: "ESModule", path: join(root, f), contents: readFileSync(join(root, f), "utf8"),
   })),
-});
+}));
 function run(cmd, args) {
   return new Promise((ok, fail) => {
     const child = spawn(cmd, args, { cwd: base, stdio: "inherit", windowsHide: true });
