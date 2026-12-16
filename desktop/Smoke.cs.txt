@@ -258,7 +258,7 @@ public partial class MainWindow
             throw new Exception("missing update entry");
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("помощника обновлений") || !DialogInfo.Text.Contains("список изменений") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("стрелки") || !DialogInfo.Text.Contains("общий фон") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -322,7 +322,7 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("update helper") || !english.DialogInfo.Text.Contains("shows what changed") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("Tutorial arrows") || !english.DialogInfo.Text.Contains("shared background") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();
@@ -444,6 +444,7 @@ public partial class MainWindow
         SessionStorage.Save(auth);
         if(SessionStorage.Read() != auth) throw new Exception("DPAPI failed");
         await StartSession(auth);
+        CheckTutorial(name => Snapshot(name));
         if (chats.Any(r => r.IsVault)) throw new Exception("login created vault");
         await CommandTests.CheckMissingVault(account!);
         var bob = new ChatService(await SignIn("B"));
@@ -497,11 +498,34 @@ public partial class MainWindow
         if (history.Messages.Length != 2 || history.Messages[1].RecipientId != bobId) throw new Exception("history failed");
         if (!(await bob.Download(history.Messages[1].File!.Id)).Data.SequenceEqual(data)) throw new Exception("wrong file bytes");
         Snapshot("conversation");
+        CheckTutorial(name => Snapshot(name));
+        await CheckRoomWallpaper(name => Snapshot(name));
         var surface = (SolidColorBrush)Color("Surface");
         var originalSurface = surface.Color;
         preferences.Theme = AppTheme.Dark;
         ApplySettings();
         Snapshot("conversation-dark");
+        // Exercise the alternate language in the selected room without changing saved preferences.
+        L.English = true;
+        try
+        {
+            ApplyLanguage();
+            ApplyLabels();
+            DisplayRecipient();
+            CheckTutorial(name => Snapshot(name));
+            WallpaperClick(this, new RoutedEventArgs());
+            if (DialogTitle.Text != "My background" || Confirm.Content?.ToString() != "Save")
+                throw new Exception("English wallpaper picker");
+            Snapshot("wallpaper-en");
+            Dismiss();
+        }
+        finally
+        {
+            L.English = false;
+            ApplyLanguage();
+            ApplyLabels();
+            DisplayRecipient();
+        }
         if (surface.Color == originalSurface) throw new Exception("old theme brush did not update");
         preferences.Theme = AppTheme.Lagoon;
         ApplySettings();

@@ -23,8 +23,8 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• Исправлен сбой при запуске помощника обновлений. Готовые изменения применяются при обычном выходе, если вы разрешили установку.\n• После успешного обновления программа снова откроется и покажет список изменений.",
-        "• Fixed a crash when the update helper started. With your permission, prepared updates are applied when you quit normally.\n• After a successful update, the app reopens and shows what changed.");
+        "• В «Обучении» стрелки показывают, куда нажать. Можно пройти обзор или потренироваться на примерах.\n• Нажмите «Фон» в беседе, чтобы примерить картинку. Выбор сохранится на этом компьютере только для вас.\n• Владелец может изменить общий фон в «Управлении». Другие участники увидят его после сохранения, если у них выбран вариант «Как в чате».",
+        "• Tutorial arrows point to the controls as you explore the app. Try the exercises for hands-on practice.\n• Select Background in a chat to preview a picture. Your choice is saved just for you on this computer.\n• Chat owners can use Manage chat to change the shared background. After saving, members who follow the chat background will see it.");
 
     private static bool installedNotesShown;
 

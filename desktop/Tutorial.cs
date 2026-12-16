@@ -127,10 +127,24 @@ public partial class MainWindow
 
     private void ShowTutorial()
     {
-        if (closed || working || transfer != null || Shade.Visibility == Visibility.Visible || TutorialOpen) return;
+        if (closed || working || transfer != null || classicJob != null || AgentTaskBusy || agentTrust?.Running != null ||
+            Shade.Visibility == Visibility.Visible || TutorialOpen) return;
         activePoll?.Cancel();
         HideNotice(null, EventArgs.Empty);
         tutorialReturnFocus = Keyboard.FocusedElement;
+        PracticePanel.Visibility = Visibility.Collapsed;
+        guide = new GuidePanel(this);
+        TutorialLayer.Background = null;
+        TutorialLayer.Children.Add(guide);
+        TutorialLayer.Visibility = Visibility.Visible;
+        SetEnabled();
+        guide.Move(0);
+    }
+
+    private void ShowExercises()
+    {
+        if (!TutorialOpen || guide == null) return;
+        HideGuide();
         lessons = BuildLessons();
         completedLessons = new bool[lessons.Length];
         TutorialTitle.Text = L.Pick("Обучение", "Tutorial");
@@ -153,8 +167,7 @@ public partial class MainWindow
             button.Click += (_, _) => ShowLesson(target);
             TutorialIndex.Children.Add(button);
         }
-        TutorialLayer.Visibility = Visibility.Visible;
-        SetEnabled();
+        PracticePanel.Visibility = Visibility.Visible;
         ShowLesson(0);
     }
 
@@ -237,6 +250,12 @@ public partial class MainWindow
 
     private void TutorialKey(object sender, KeyEventArgs e)
     {
+        if (guide != null && Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Left or Key.Right)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) guide.Move(e.Key == Key.Right ? 1 : -1);
+            return;
+        }
         if (e.Key != Key.Escape) return;
         e.Handled = true;
         CloseTutorial();
@@ -247,6 +266,7 @@ public partial class MainWindow
     private void CloseTutorial()
     {
         TutorialLayer.Visibility = Visibility.Collapsed;
+        HideGuide();
         TutorialIndex.Children.Clear();
         LessonActions.Children.Clear();
         lessons = [];
@@ -262,6 +282,42 @@ public partial class MainWindow
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var state = (current, account, selected, attachment, retry, Draft.Text, Code.Text);
         ShowTutorial();
+        var view = (FrameworkElement)Content;
+        string prefix = SignIn.Visibility == Visibility.Visible ? "login" : current == null ? "welcome" : current.IsVault ? "files" : "chat";
+        string suffix = L.English ? "-en" : "";
+        var tour = guide ?? throw new Exception("missing guide");
+        if (!TutorialOpen || Shell.IsEnabled || SignIn.IsEnabled || PracticePanel.Visibility == Visibility.Visible ||
+            tour.Count < 7 || tour.Back.IsEnabled) throw new Exception("guide is not isolated");
+        Click(tour.Next);
+        Click(tour.Back);
+        if (tour.Index != 0) throw new Exception("guide back");
+        bool wallpaper = false;
+        for (int i = 0; i < tour.Count; i++)
+        {
+            if (i != tour.Index || tour.Target.Visibility != Visibility.Visible)
+                throw new Exception("guide navigation");
+            wallpaper |= tour.Target == WallpaperButton;
+            foreach (var size in new[] { new Size(680, 388), new Size(1034, 670) })
+            {
+                view.Measure(size);
+                view.Arrange(new Rect(size));
+                view.UpdateLayout();
+                var area = new Rect(tour.RenderSize);
+                var focus = tour.FocusArea;
+                var card = tour.CardArea;
+                if (!area.Contains(card) || card.IntersectsWith(focus) || !area.IntersectsWith(focus) ||
+                    card.Width < 230 || card.Height < 135 || focus.Width <= 8 || focus.Height <= 8 ||
+                    tour.Exercises.ActualWidth < (L.English ? 55 : 78) || tour.Back.ActualWidth < 18 || tour.Next.ActualWidth < 75)
+                    throw new Exception($"guide layout {tour.Target.Name} {size} {focus} {card}");
+            }
+            if (i == 0 || tour.Target == WallpaperButton || tour.Target == SendButton)
+                snapshot($"guide-{prefix}-{tour.Target.Name}{suffix}");
+            Click(tour.Next);
+        }
+        if (TutorialOpen || guide != null || wallpaper != (current?.IsVault == false))
+            throw new Exception("guide did not show contextual steps or finish");
+        ShowTutorial();
+        Click(guide!.Exercises);
         if (!TutorialOpen || Shell.IsEnabled || SignIn.IsEnabled || lessons.Length < 8)
             throw new Exception("tutorial is not isolated");
         Click(TutorialNext);
@@ -271,7 +327,7 @@ public partial class MainWindow
         {
             if (i != lessonIndex || LessonActions.Children.Count != 2 || lessons[i].First.Correct == lessons[i].Second.Correct)
                 throw new Exception("invalid tutorial step");
-            if (i == 2) snapshot(L.English ? "tutorial-en" : "tutorial");
+            if (i == 2 && prefix == "login") snapshot("tutorial" + suffix);
             int answer = lessons[i].First.Correct ? 0 : 1;
             Click((Button)LessonActions.Children[1 - answer]);
             if (LessonFeedback.Visibility != Visibility.Visible || completedLessons[i]) throw new Exception("missing retry");
@@ -280,13 +336,14 @@ public partial class MainWindow
             Click(TutorialNext);
         }
         ShowTutorial();
+        Click(guide!.Exercises);
         Click((Button)TutorialIndex.Children[2]);
         if (lessonIndex != 2 || LessonBar.Value != 0) throw new Exception("lesson selection failed");
         Click(TutorialClose);
         if (TutorialOpen || !Shell.IsEnabled || !SignIn.IsEnabled ||
             state != (current, account, selected, attachment, retry, Draft.Text, Code.Text))
             throw new Exception("tutorial changed a real draft or active session");
-        Console.WriteLine("OK interactive tutorial, retry, skip, index, return and isolation " + (L.English ? "EN" : "RU"));
+        Console.WriteLine($"OK interactive tutorial, retry, skip, index, return and isolation {(L.English ? "EN" : "RU")}, {prefix} guide {tour.Count} steps at two sizes");
     }
 #endif
 }

@@ -116,7 +116,8 @@ public partial class MainWindow : Window
         WelcomeTag.FontSize = narrow || compact ? 22 : 28;
         WelcomeDetails.FontSize = narrow || compact ? 14 : 16;
         ChatHeader.Padding = narrow || compact ? new Thickness(12, 8, 12, 8) : new Thickness(20, 14, 20, 14);
-        ManageRoomLabel.Visibility = Vis(width >= 960);
+        ManageRoomLabel.Visibility = Vis(width >= 1040);
+        WallpaperLabel.Visibility = Vis(width >= (L.English ? 1140 : 970));
         InviteLabel.Visibility = Vis(width >= 835);
         AgentTasksLabel.Visibility = Vis(width >= 750);
         Composer.Margin = narrow || compact ? new Thickness(10, 3, 10, 6) : new Thickness(18, 5, 18, 10);
@@ -210,6 +211,9 @@ public partial class MainWindow : Window
         ManageRoomLabel.Text = L.Pick("Управление", "Manage chat");
         AgentTasksLabel.Text = L.Pick("Задания ИИ", "AI tasks");
         Invite.ToolTip = InviteLabel.Text;
+        WallpaperLabel.Text = L.Pick("Фон", "Background");
+        WallpaperButton.ToolTip = L.Pick("Фон для меня", "My background");
+        AutomationProperties.SetName(WallpaperButton, WallpaperLabel.Text);
         ManageRoomButton.ToolTip = L.Pick("Управление беседой и правами участников", "Manage this chat and member permissions");
         AgentTasksButton.ToolTip = L.Pick("Задания ИИ в этой беседе", "AI tasks in this chat");
         EmojiButton.ToolTip = L.Pick("Добавить эмодзи", "Add emoji");
@@ -528,7 +532,7 @@ public partial class MainWindow : Window
         ChatTitle.ToolTip = ChatTitle.Text;
         Members.Content = L.Pick("Участники", "Members");
         Invite.Visibility = Vis(!room.IsVault && room.OwnerId == me.Id);
-        ManageRoomButton.Visibility = AgentTasksButton.Visibility = Vis(!room.IsVault);
+        WallpaperButton.Visibility = ManageRoomButton.Visibility = AgentTasksButton.Visibility = Vis(!room.IsVault);
         Members.Visibility = Recipient.Visibility = Vis(!room.IsVault);
         VaultSubtitle.Visibility = VaultGuide.Visibility = Vis(room.IsVault);
         ApplyRoomSettings(null);

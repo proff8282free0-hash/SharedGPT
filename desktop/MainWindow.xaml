@@ -207,6 +207,18 @@
          <TextBlock x:Name="ManageRoomLabel" Margin="7,0,0,0"/>
         </StackPanel>
        </Button>
+       <Button x:Name="WallpaperButton" DockPanel.Dock="Right" Style="{StaticResource RoomAction}" Click="WallpaperClick">
+        <StackPanel Orientation="Horizontal">
+         <Viewbox Width="18" Height="18">
+          <Canvas Width="22" Height="22">
+           <Rectangle Canvas.Left="1" Canvas.Top="2" Width="20" Height="18" RadiusX="4" RadiusY="4" Stroke="{DynamicResource Accent}" StrokeThickness="1.7"/>
+           <Ellipse Canvas.Left="5" Canvas.Top="6" Width="4" Height="4" Fill="{DynamicResource Accent}"/>
+           <Path Data="M2,16 L6,12 L10,15 L15,9 L21,15" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round"/>
+          </Canvas>
+         </Viewbox>
+         <TextBlock x:Name="WallpaperLabel" Margin="7,0,0,0"/>
+        </StackPanel>
+       </Button>
        <Button x:Name="AgentTasksButton" DockPanel.Dock="Right" Style="{StaticResource RoomAction}" Click="OnAgentTasks">
         <StackPanel Orientation="Horizontal">
          <Path Fill="{DynamicResource Accent}" Data="{StaticResource Sparkle}" Width="18" Height="18" Stretch="Uniform"/>
@@ -237,18 +249,20 @@
      </StackPanel>
      <ScrollViewer x:Name="Scroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="20,12">
       <StackPanel>
-       <Button x:Name="Earlier" Style="{StaticResource Bare}" HorizontalAlignment="Center" Click="ReadOlder" Margin="0,0,0,12" Visibility="Collapsed"/>
+       <Button x:Name="Earlier" Style="{StaticResource Bare}" Background="{DynamicResource Surface}" HorizontalAlignment="Center" Click="ReadOlder" Margin="0,0,0,12" Visibility="Collapsed"/>
        <StackPanel x:Name="Feed"/>
       </StackPanel>
      </ScrollViewer>
      <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding Visibility, ElementName=Blank}" Focusable="False">
-      <StackPanel x:Name="Blank" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14,6" Visibility="Collapsed">
+      <Border Background="{DynamicResource Surface}" CornerRadius="16" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="18,12" Margin="14,6">
+      <StackPanel x:Name="Blank" Visibility="Collapsed">
       <Border x:Name="BlankIcon" Style="{StaticResource Initial}" Width="52" Height="52" Margin="0,0,0,16" CornerRadius="18">
        <TextBlock x:Name="BlankGlyph" HorizontalAlignment="Center" Style="{StaticResource Glyph}" FontSize="23" Text="&#xE8BD;"/>
       </Border>
       <TextBlock x:Name="EmptyHeading" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
       <TextBlock x:Name="BlankHint" Foreground="{DynamicResource Muted}" Margin="0,8" TextAlignment="Center"/>
       </StackPanel>
+      </Border>
      </ScrollViewer>
      <Button x:Name="ToBottom" Grid.Row="2" Style="{StaticResource Soft}" Visibility="Collapsed" Click="JumpToEnd" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12"/>
      <StackPanel x:Name="Composer" Grid.Row="3" Margin="18,5,18,10">
@@ -293,13 +307,15 @@
         </DockPanel>
        </StackPanel>
       </Border>
-     <TextBlock x:Name="ComposerHelp" Style="{StaticResource Small}" Margin="2,6,0,0" FontSize="12"/>
+     <Border Visibility="{Binding Visibility, ElementName=ComposerHelp}" HorizontalAlignment="Left" Background="{DynamicResource Surface}" Margin="2,5,0,0" CornerRadius="9" Padding="8,2">
+      <TextBlock x:Name="ComposerHelp" Style="{StaticResource Small}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+     </Border>
      </StackPanel>
     </Grid>
    </Grid>
   </Grid>
   <Grid x:Name="Shade" IsVisibleChanged="OnShadeVisibility" Background="#64212640" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-   <Border CornerRadius="20" Background="{DynamicResource Surface}" MaxWidth="466" VerticalAlignment="Center" Padding="24" Margin="14">
+   <Border x:Name="DialogCard" CornerRadius="20" Background="{DynamicResource Surface}" MaxWidth="466" VerticalAlignment="Center" Padding="24" Margin="14">
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,12">
@@ -359,7 +375,7 @@
   </Border>
   <ProgressBar x:Name="Busy" Height="3" IsIndeterminate="True" VerticalAlignment="Top" Foreground="{DynamicResource Accent}" BorderThickness="0" Background="{DynamicResource Tint}" Visibility="Collapsed"/>
   <Grid x:Name="TutorialLayer" Background="#87212640" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" PreviewKeyDown="TutorialKey">
-   <Border Background="{DynamicResource Surface}" CornerRadius="20" MaxWidth="828" MaxHeight="560" Margin="14">
+   <Border x:Name="PracticePanel" Background="{DynamicResource Surface}" CornerRadius="20" MaxWidth="828" MaxHeight="560" Margin="14">
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="22,16,16,14">

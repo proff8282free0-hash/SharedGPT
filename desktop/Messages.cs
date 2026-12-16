@@ -75,13 +75,19 @@ public partial class MainWindow
             if (day != time.Date)
             {
                 day = time.Date;
-                Feed.Children.Add(new TextBlock
+                var date = new TextBlock
                 {
                     Text = day == DateTime.Today ? L.Pick("Сегодня", "Today") : day == DateTime.Today.AddDays(-1) ? L.Pick("Вчера", "Yesterday") :
                            time.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo(L.Pick("ru-RU", "en-US"))),
                     Style = Look("Small"),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 7, 0, 13)
+                    Margin = new Thickness(10, 3, 10, 3)
+                };
+                Feed.Children.Add(new Border
+                {
+                    Background = Color("Surface"), CornerRadius = new CornerRadius(14),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 4, 0, 10), Child = date
                 });
             }
             AppendBubble(message, time);

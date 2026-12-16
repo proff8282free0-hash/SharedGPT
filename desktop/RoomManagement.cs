@@ -17,7 +17,7 @@ public partial class MainWindow
     {
         string? previous = roomSettings?.Theme;
         roomSettings = current is { IsVault: false } ? settings : null;
-        if (previous != roomSettings?.Theme) ApplyRoomTheme();
+        if (SwitchWallpaperScope() || previous != roomSettings?.Theme) ApplyRoomTheme();
         AttachmentButton.IsEnabled = VoiceButton.IsEnabled = roomSettings?.Permissions.Files != false;
         if (current is not { IsVault: false } room) return;
         Invite.Visibility = Vis(room.OwnerId == me.Id || roomSettings?.Permissions.Invite == true);
@@ -53,13 +53,6 @@ public partial class MainWindow
             _ => null
         };
         return hex == null ? Color("Canvas") : (Brush)new BrushConverter().ConvertFromInvariantString(hex)!;
-    }
-
-    private void ApplyRoomTheme()
-    {
-        if (roomSettings == null || roomSettings.Theme == "default")
-            ConversationSurface.SetResourceReference(Panel.BackgroundProperty, "Canvas");
-        else ConversationSurface.Background = RoomTint(roomSettings.Theme);
     }
 
     private static (string Key, string Label)[] RoomThemes() =>
@@ -221,30 +214,9 @@ public partial class MainWindow
             return field;
         }
         var name = Input(L.Pick("Название", "Name"), snapshot.Name, 64);
-        appearance.Children.Add(RoomLabel(L.Pick("Фон беседы для всех", "Chat background for everyone")));
-        var options = new UniformGrid { Columns = 5 };
-        appearance.Children.Add(options);
-        void MarkTheme()
-        {
-            foreach (Button button in options.Children)
-            {
-                bool chosen = (string)button.Tag == theme;
-                button.BorderBrush = Color(chosen ? "Accent" : "Outline");
-                AutomationProperties.SetItemStatus(button, chosen ? L.Pick("Выбрано", "Selected") : "");
-            }
-        }
-        foreach (var (key, label) in RoomThemes())
-        {
-            var swatch = new Button
-            {
-                Style = Look("Bare"), Background = RoomTint(key), Foreground = Color("Ink"),
-                BorderThickness = new Thickness(2), Padding = new Thickness(0, 4, 0, 4), Margin = new Thickness(1, 0, 1, 0),
-                FontSize = 12, Content = label, Tag = key
-            };
-            swatch.Click += (_, _) => { theme = key; MarkTheme(); };
-            options.Children.Add(swatch);
-        }
-        MarkTheme();
+        appearance.Children.Add(RoomLabel(L.Pick("Общий фон", "Shared background")));
+        var markTheme = WallpaperChoices(appearance, shared: true, key => theme = key);
+        markTheme(theme);
         var emojis = Input(L.Pick("Эмодзи чата · до 24 · вставка через Win + .",
             "Chat emoji · up to 24 · insert with Win + ."), string.Join(" ", snapshot.Emojis), 2048);
         emojis.FontFamily = new FontFamily("Segoe UI Emoji");
@@ -254,21 +226,33 @@ public partial class MainWindow
         void Open()
         {
             Dialog(L.Pick("Управление чатом", "Manage chat"),
-                L.Pick("Изменения увидят все участники.", "Changes apply to all members."),
+                L.Pick("Выберите фон, чтобы увидеть его справа. После сохранения он будет виден тем, кто выбрал «Как в чате».",
+                    "Choose a background to preview it on the right. Once saved, it applies to members who use the chat background."),
                 L.Pick("Сохранить", "Save"), async () =>
                 {
                     if (current?.Id != room.Id || account == null) { Dismiss(); return; }
-                    var changes = edit.Changes(room.Id, name.Text, theme, emojis.Text);
-                    if (changes == null) { Dismiss(); return; }
-                    var updated = await account.UpdateRoom(changes);
+                    RoomSettings updated;
+                    try
+                    {
+                        var changes = edit.Changes(room.Id, name.Text, theme, emojis.Text);
+                        if (changes == null) { Dismiss(); return; }
+                        updated = await account.UpdateRoom(changes);
+                    }
+                    catch
+                    {
+                        theme = snapshot.Theme;
+                        markTheme(theme);
+                        PreviewWallpaper(null);
+                        throw;
+                    }
                     if (closed || current?.Id != room.Id) return;
                     ApplyRoomSettings(updated);
                     Dismiss();
                     ShowNotice(L.Pick("Настройки чата сохранены.", "Chat settings saved."));
                 });
             People.Children.Add(form);
-            PeopleScroll.Visibility = Visibility.Visible;
-            PeopleScroll.ScrollToTop();
+            ShowWallpaperPanel(shared: true);
+            if (theme != snapshot.Theme) PreviewWallpaper(theme);
         }
         delete.Click += (_, _) => ConfirmRoomDeletion(room, snapshot, Open);
         Open();

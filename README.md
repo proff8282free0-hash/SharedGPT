@@ -9,11 +9,11 @@
 Invite your team to a room with a code. Share text, voice messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SharedGPT-Setup-1.7.2-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.7.2">What’s new in 1.7.2</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SharedGPT-Setup-1.8.0-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.0">What’s new in 1.8.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SHA256SUMS.txt">SHA-256</a>
 </p>
 
-If you have **1.7.0 or 1.7.1** installed, run the 1.7.2 installer once in the same folder. No uninstall is needed.
+Already on **1.7.2**? Choose **Settings → Updates → Apply on exit** in the installed app. For **1.7.0 or 1.7.1**, run the 1.8.0 installer once in the same folder.
 
 <p align="center">
   <picture>
@@ -24,7 +24,7 @@ If you have **1.7.0 or 1.7.1** installed, run the 1.7.2 installer once in the sa
 
 ## Start your first chat
 
-1. **Install for your Windows account.** Run `SharedGPT-Setup-1.7.2-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.8.0-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
@@ -41,10 +41,13 @@ Select a PNG thumbnail in chat. Choose **100%** on Windows or **Actual size** on
 
 ## Personalize a chat
 
-- **On your PC**, select **Start tutorial** before signing in, or press **F1** for 11 practice exercises. No messages or files are sent. Open **Settings** to set shortcuts or change automatic transcription. The steps below use the default shortcuts.
+- **Windows tutorial.** Select **Start tutorial** before signing in or **Tutorial** in a chat. The default shortcut is **F1**. Pop-up tips point to buttons with arrows. Choose **Exercises** for 11 practice tasks without sending messages or files.
+- Open **Settings** to set shortcuts or change automatic transcription. The steps below use the default shortcuts.
 - In **Settings → App theme**, select **Light**, **Dark** or **Lagoon** for a live preview. Select **Save** to keep it. To restore your previous theme, select **Cancel**, press **Esc** or close the settings window without saving.
 - On Windows, open **Settings → Keyboard shortcuts → New line**. By default, **Shift+Enter** inserts a line break and **Enter** sends the message. For example, assign **Enter** to **New line** and **Ctrl+Enter** to **Send message**. You can also choose other shortcuts. If you pick the other action’s shortcut, the app swaps the two and shows a notice. Other conflicts are blocked. Check both shortcuts and choose **Save**.
-- **In the room**, choose **Manage chat** to see your permissions. The owner can change the name and background and add up to 24 emoji under **Appearance**. Select the smiley by the message box to use them.
+- **Personal background.** Select **Background** in the chat header and preview a picture or color in the conversation. Choose **Save** to keep it just for you on this PC or press **Esc** to cancel. Choose **Background → Use chat background → Save** to restore the shared background.
+- **Shared background.** The owner chooses it under **Manage chat → Appearance → Shared background**. Members without a personal background see the change only after the owner selects **Save**.
+- **In the room**, choose **Manage chat** to see your permissions. The owner can change the name and add up to 24 emoji under **Appearance**. Select the smiley by the message box to use them.
 - **Under Permissions**, the owner controls group messages, private messages, files including voice recordings, AI and invitations. Choose a member to override a rule, or select **Inherit** to restore the default. Deleting a chat requires its exact name and permanently removes everyone’s access to messages and files.
 
 ## Record a voice message on Windows
@@ -94,24 +97,24 @@ The updated app recognizes a standard Codex warning before a task starts and can
 
 ## Updates
 
-**If 1.7.0 or 1.7.1 is installed**, run the 1.7.2 setup wizard once. In both older versions, the update helper stops before it can replace files. Closing the window will not apply the update even if the app shows that it is ready.
+In an installed copy of 1.7.2, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.0. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
 
-Finish tasks and transfers, send or clear drafts and close the app and Codex. Run `SharedGPT-Setup-1.7.2-x64.exe` and select the existing installation folder. **You do not need to uninstall first.** Reopen the app and check that **Settings → Updates** shows version 1.7.2.
+If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.0-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
 
-**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.7.2. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
+**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.0. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
 
-- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.7.2**, then **Update**. Finish any file transfers before updating.
-- **From 1.4.1**, install 1.7.2 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.8.0**, then **Update**. Finish any file transfers before updating.
+- **From 1.4.1**, install 1.8.0 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
 
-**Starting with an installed 1.7.2 copy**, you can allow file updates on a normal exit. When a compatible package is available, open **Settings → Updates**. This screen shows your version and the release notes.
+In the installed app, **Settings → Updates** lets you choose how to update.
 
 - **One time.** Select **Apply on exit** to prepare this release even if automatic checks are off.
 - **Automatically.** Enable **Check at startup and every 6 hours** and **Update app files on exit**.
 - **Later** cancels a one-time update and defers automatic updates until the next launch.
 
-Wait until the files are ready. Finish signing in and wait for tasks and transfers to complete. Send or clear drafts and close the main window. After a successful file update, the app restarts automatically and shows what changed. If the package is unavailable or verification fails, the app defers the update without downloading the installer.
+If the package is unavailable or verification fails, the app defers the update without downloading the installer.
 
-The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.7.2/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
+The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
 
 ## Send a file from Classic or Codex
 
