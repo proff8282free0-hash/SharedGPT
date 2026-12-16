@@ -96,6 +96,12 @@ internal static class Smoke
             var en = Request("tools/list", new {});
             Check(!System.Text.RegularExpressions.Regex.IsMatch(en, "[А-Яа-я]"), "all tool descriptions translated");
             Check(en.Contains("[SharedGPT:Help]") && ru.Contains("[SharedGPT:Help]"), "private help request description");
+            foreach (string catalog in new[] { ru, en })
+            {
+                Check(catalog.Contains("\"taskEngine\"") && catalog.Contains("\"enum\":[\"Codex\",\"Classic\"]"),
+                    "task engine choices");
+                Check(catalog.Contains("taskStatus") && catalog.Contains("taskReplyTo"), "task tracking fields");
+            }
             foreach (string name in new[] {"list_chats","list_members","read_messages","download_file","send_message","transfer_file","send_local_file"})
                 Check(en.Contains("\"name\":\"" + name + "\"") && ru.Contains("\"name\":\"" + name + "\""), "same tool " + name);
             Check(Request("tools/call", new { name = "list_chats" }).Contains("sign in"), "English sign-in prompt");
@@ -114,6 +120,45 @@ internal static class Smoke
     }
 
     static string Id() { return Guid.NewGuid().ToString(); }
+    static void PrivateTasks(string roomId)
+    {
+        const string text = "Ответь только ОК";
+        foreach (object engine in new object[] { null, false, 1, "", " ", "codex", "Other", "Classic\n" })
+            Call("send_message", new { roomId, recipientId = Bob, requestId = Id(), taskEngine = engine, text }, true);
+        foreach (string taskEngine in new[] { "Codex", "Classic" })
+        {
+            string prefix = "[SharedGPT:" + taskEngine + "]\n";
+            foreach (string to in new[] { Alice, "@all", Bob + " ", "unknown-" + Run })
+                Call("send_message", new { roomId, recipientId = to, requestId = Id(), taskEngine, text }, true);
+            foreach (string invalid in new[] { "\r\n ", "\uFEFF", "Hello\u202e", prefix + text,
+                "Example [sharedgpt:Help]", "[SharedGPT:Classic]\nText", new string('a', 12001 - prefix.Length) })
+                Call("send_message", new { roomId, recipientId = Bob, requestId = Id(), taskEngine, text = invalid }, true);
+            Call("send_message", new { roomId, recipientId = Bob, requestId = Id(), taskEngine, text,
+                file = new { name = "test.txt", text } }, true);
+            Call("send_message", new { roomId, recipientId = Bob, requestId = Id(), taskEngine, text, fileId = Id() }, true);
+
+            var args = new { roomId, recipientId = Bob, requestId = Id(), taskEngine, text };
+            Json sent = (Json)Call("send_message", args)["message"];
+            Check((string)sent["senderId"] == Alice && (string)sent["recipientId"] == Bob &&
+                (string)sent["source"] == "ai" && (string)sent["text"] == prefix + text && sent["file"] == null,
+                "Codex MCP to " + taskEngine);
+            string id = (string)sent["id"];
+            Check((string)((Json)Call("send_message", args)["message"])["id"] == id, "task retry");
+            var legacy = new { roomId, recipientId = Bob, requestId = args.requestId, text = prefix + text };
+            Check((string)((Json)Call("send_message", legacy)["message"])["id"] == id, "legacy marker retry");
+            foreach (Json view in new[] { Call("read_messages", new { roomId }), Post(Bob, new { action = "history", roomId }) })
+            {
+                int count = 0;
+                foreach (Json message in (System.Collections.IList)view["messages"])
+                    if ((string)message["id"] == id && (string)message["text"] == prefix + text &&
+                        (string)message["taskStatus"] == "sent") count++;
+                Check(count == 1, "unique private task visible with status");
+            }
+            var edge = new { roomId, recipientId = Bob, requestId = Id(), taskEngine, text = new string('a', 12000 - prefix.Length) };
+            Check(((string)((Json)Call("send_message", edge)["message"])["text"]).Length == 12000, "task text limit");
+        }
+    }
+
     static void Transfer(string roomId)
     {
         string vaultId = (string)((Json)Post(Alice, new { action = "vault" })["room"])["id"];
@@ -262,6 +307,7 @@ internal static class Smoke
             Check((string)Post(Bob, new { action = "download", fileId })["data"] == fileData, "recipient download");
             Check(!Call("download_file", new { fileId, metadataOnly = true }).ContainsKey("data"), "small metadata");
             Call("download_file", new { fileId, metadataOnly = true, part = 1 }, true);
+            PrivateTasks(roomId);
             Transfer(roomId);
             LocalFile(roomId);
             File.Delete(Session);

@@ -46,8 +46,8 @@ public partial class MainWindow
                 if (roomSettings?.Permissions.Files != false)
                 {
                     Add(AttachmentButton, T("Прикрепите файл", "Attach a file"),
-                        T("Нажмите на скрепку и выберите один файл до 4 ГиБ. Его имя появится над текстом. Если ошиблись, уберите вложение и выберите другое. Текст останется.",
-                          "Select the paperclip and choose one file up to 4 GiB. Its name appears above your text. If you picked the wrong file, remove it and choose another. Your text stays in place."));
+                        T("Перетащите один файл из Проводника в беседу или нажмите на скрепку. Имя появится над текстом. Проверьте адресата и нажмите «Отправить». Лимит обычного вложения — 4 ГиБ.",
+                          "Drag a file from File Explorer into the chat or use the paperclip. Its name appears above your text. Check the recipient and select Send. A regular attachment can be up to 4 GiB."));
                 }
                 Add(PasteAnswerButton, T("Вставьте из буфера", "Paste from the clipboard"),
                     roomSettings?.Permissions.Files == false
@@ -91,8 +91,8 @@ public partial class MainWindow
                     T("Откройте «Задания ИИ» и нажмите «Обучение» вверху окна. Стрелки покажут, где выбрать участника и помощника. «Создать черновик» подготовит личное сообщение. Допишите задание со второй строки и отправьте.",
                       "Open “AI tasks” and select “Tutorial” at the top. Arrows show where to choose a member and an assistant. “Create draft” prepares a private message. Write the task on the second line, then send it."));
                 Add(AgentTasksButton, T("Решите, кому доверять", "Choose what to allow"),
-                    T("Для входящих заданий подключите здесь Codex или Classic. Откройте «Проверить задание» в сообщении. Прочитайте запрос и проверьте автора. Запуск расходует ваш лимит. Автоответ Codex требует вашего разрешения.",
-                      "Connect Codex or Classic here for incoming tasks. Select “Review task” in the message. Check the sender and request. Running it uses your quota. Codex needs your permission to send a reply automatically."));
+                    T("Для входящих заданий подключите здесь Codex или Classic. Откройте «Проверить задание» в сообщении. Прочитайте запрос и проверьте автора. Запуск расходует ваш лимит. Для автоответа нужно отдельное разрешение.",
+                      "Connect Codex or Classic here for incoming tasks. Select “Review task” in the message. Check the sender and request. Running it uses your quota. An automatic reply needs separate permission."));
                 Add(AgentTrustBadge, T("Отзовите разрешение", "Revoke permission"),
                     T("Эта кнопка под шапкой показывает действующее разрешение. Нажмите на неё, чтобы следующие задания снова требовали вашего решения.",
                       "This button below the chat header shows an active permission. Use it to require your approval again for future tasks."));

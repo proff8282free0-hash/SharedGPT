@@ -174,6 +174,10 @@ const init = await rpc(anon, "initialize", {
 assert.ok(init.capabilities.tools);
 const { tools } = await rpc(anon, "tools/list");
 assert.equal(tools.length, 6);
+const taskSchema = tools.find(t => t.name === "send_message").inputSchema;
+assert.deepEqual(taskSchema.properties.taskEngine.enum, ["Codex", "Classic"]);
+assert.equal(taskSchema.required.includes("taskEngine"), false);
+assert.match(tools.find(t => t.name === "read_messages").description, /taskReplyTo/);
 for (const name of ["list_chats", "list_members", "read_messages", "send_message", "download_file", "transfer_file"]) {
   assert.ok(tools.some(tool => tool.name === name && tool.inputSchema), name);
 }
@@ -375,4 +379,32 @@ assert.deepEqual(await call(third, "download_file", { fileId: copy.file.id }), b
 await call(third, "download_file", { fileId }, true);
 await call(alice, "download_file", { fileId: copy.file.id }, true);
 console.log("PASS 12  Личная папка, чтение по правам и адресная передача вложения с новым ID");
-console.log(`PASS 12/12 • ${requests} HTTP • ${origin}`);
+
+const taskArgs = () => draft(team.id, "Ответь только ОК", { recipientId: meC.id, taskEngine: "Codex" });
+for (const fields of [
+  { taskEngine: null }, { taskEngine: "" }, { taskEngine: 1 }, { taskEngine: "codex" }, { taskEngine: "Other" },
+  { recipientId: "@all" }, { recipientId: meB.id }, { recipientId: "unknown" }, { recipientId: "" },
+  { requestId: "00000000-0000-1000-8000-000000000001" }, { text: "\uFEFF\n" }, { text: "X\u202e" },
+  { text: "A [SharedGPT:Help]" }, { text: "[SharedGPT:Codex]\nx" }, { text: "\n[sharedgpt:classic]\r\nx" },
+  { file: binary }, { fileId }, { text: "x".repeat(11983) }, { taskEngine: "Classic", text: "x".repeat(11981) },
+]) await call(bob, "send_message", { ...taskArgs(), ...fields }, true);
+const ownerView = (await call(alice, "read_messages", teamRef)).messages;
+for (const taskEngine of ["Codex", "Classic"]) {
+  const prefix = "[SharedGPT:" + taskEngine + "]\n";
+  const args = { ...taskArgs(), taskEngine, text: "x".repeat(12000 - prefix.length) };
+  const { message } = await call(bob, "send_message", args);
+  assert.equal(message.text, prefix + args.text);
+  assert.equal(message.senderId, meB.id);
+  assert.equal(message.recipientId, meC.id);
+  assert.equal(message.source, "ai");
+  const legacy = { ...teamRef, recipientId: meC.id, requestId: args.requestId, text: message.text };
+  assert.deepEqual((await call(bob, "send_message", legacy)).message, message);
+  await call(bob, "send_message", { ...args, text: "Изменено" }, true);
+  for (const user of [third, bob]) {
+    const tail = (await call(user, "read_messages", teamRef)).messages;
+    assert.deepEqual(tail.filter(m => m.id === message.id), [{ ...message, taskStatus: "sent" }]);
+  }
+}
+assert.deepEqual((await call(alice, "read_messages", teamRef)).messages, ownerView);
+console.log("PASS 13  Поле taskEngine, границы текста с заголовком, совместимость и приватность");
+console.log(`PASS 13/13 • ${requests} HTTP • ${origin}`);

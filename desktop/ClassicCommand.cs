@@ -2,11 +2,12 @@ using System.Text.RegularExpressions;
 
 namespace SharedChat;
 
-internal enum CommandKind { ThisFile, NamedFile, Message, LastAnswer, NextAnswer, NextAnswerFile }
+internal enum CommandKind { ThisFile, NamedFile, Message, LastAnswer, NextAnswer, NextAnswerFile, Task }
 
 /// <summary>Recognize a whole user turn. Never search an answer or infer a missing destination.</summary>
-internal sealed record ClassicCommand(CommandKind Kind, string Recipient, string Payload)
+internal sealed record ClassicCommand(CommandKind Kind, string Recipient, string Payload, string? Model = null)
 {
+    private static readonly string[] TaskModels = ["Codex", "Classic"];
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking;
     private static readonly Regex Verb = new(@"\A(?:отправь|перешли|(?<english>send|forward)) +", Options);
     private static readonly Regex Word = new(@"\A\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)*\z", Options);
@@ -18,6 +19,7 @@ internal sealed record ClassicCommand(CommandKind Kind, string Recipient, string
         Options);
     private static readonly Regex OtherTarget = new(
         @"(?:\b(?:и|а|или|либо|также|ещ[её]|and|or|but|also|to) +|[,;] *)@?[\p{L}\p{M}\d._'’-]+(?: +[\p{L}\p{M}'’-]+){0,2} *:", Options);
+    private static readonly Regex AnotherTask = new(@"\b(?:задание +(?:Codex|Classic)|a +(?:Codex|Classic) +task) *:", Options);
     private static readonly Regex LocalPath = new(@"(?:^|[\s""'«])(?:[a-z]:|\.{1,2}|~)?[\\/]\S", Options);
     private static readonly HashSet<string> Excluded = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -31,7 +33,8 @@ internal sealed record ClassicCommand(CommandKind Kind, string Recipient, string
         "me", "myself", "you", "him", "her", "us", "them", "we", "our", "my", "your", "their", "it",
         "a", "an", "the", "this", "that", "and", "or", "to", "from", "as", "for", "with", "without", "but",
         "if", "when", "unless", "then", "before", "after", "instead", "except", "also", "not", "no", "only",
-        "please", "now", "later", "cc", "bcc", "file", "files", "answer", "message", "send", "forward"
+        "please", "now", "later", "cc", "bcc", "file", "files", "answer", "message", "send", "forward",
+        "задание", "задания", "задачу", "task", "tasks"
     };
 
     private static string Words(string text) => string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
@@ -56,9 +59,28 @@ internal sealed record ClassicCommand(CommandKind Kind, string Recipient, string
         return ValidRecipient(recipient) ? new(kind, recipient, payload) : null;
     }
 
+    // Only the explicit, single-line user command can construct a task. Never treat a
+    // forwarded answer or a marker typed inside an ordinary message as a new request.
+    private bool IsValidTask() => Kind == CommandKind.Task && Model is ("Codex" or "Classic") &&
+        ValidRecipient(Recipient) && !string.IsNullOrWhiteSpace(Payload) && !Payload.Any(UnsafeCharacter) &&
+        !MessageActions.Protected(Payload) && !AnotherTask.IsMatch(Payload) &&
+        Payload.Length + AgentExecution.Prefix(Model).Length + 1 <= AgentExecution.TextLimit;
+
+    internal string TaskText() => IsValidTask() ? AgentExecution.Prefix(Model!) + "\n" + Payload :
+        throw new ChatError(L.Pick("Проверьте адресата, помощника и текст задания.",
+            "Check the recipient, assistant and task text."));
+
+    internal static void CheckAnswer(string text)
+    {
+        if (MessageActions.Protected(text))
+            throw new ChatError(L.Pick("В ответе есть служебная метка задания. Ответ не отправлен.",
+                "The answer contains a task marker. Nothing was sent."));
+    }
+
     internal static ClassicCommand? Parse(string prompt)
     {
-        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 12300 || prompt.Any(UnsafeCharacter)) return null;
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 12300 || prompt.Any(UnsafeCharacter) ||
+            MessageActions.Protected(prompt)) return null;
         string text = prompt.Replace('\u00a0', ' ').Trim(' ');
         var verb = Verb.Match(text);
         if (!verb.Success) return null;
@@ -73,8 +95,18 @@ internal sealed record ClassicCommand(CommandKind Kind, string Recipient, string
         {
             string left = Words(body[..colon]);
             string payload = body[(colon + 1)..].Trim(' ');
-            if (string.IsNullOrWhiteSpace(payload) || payload.Length > 12000 || payload[0] == ':' ||
+            if (string.IsNullOrWhiteSpace(payload) || payload.Length > AgentExecution.TextLimit || payload[0] == ':' ||
                 OtherTarget.IsMatch(payload) || LocalPath.IsMatch(payload)) return null;
+            if (text.StartsWith(english ? "send " : "отправь ", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (string model in TaskModels)
+                {
+                    string suffix = english ? $" a {model} task" : $" задание {model}";
+                    if (!left.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+                    var command = new ClassicCommand(CommandKind.Task, left[..^suffix.Length], payload, model);
+                    return command.IsValidTask() ? command : null;
+                }
+            }
             if (english)
             {
                 if (left.EndsWith(" the answer as a file", StringComparison.OrdinalIgnoreCase))

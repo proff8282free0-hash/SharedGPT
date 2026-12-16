@@ -163,7 +163,9 @@ const anon = { ...B, uid: "" };
 await visit(anon, "/", undefined, true);
 assert.ok((await rpc(anon, "server/discover")).supportedVersions.includes("2026-07-28"));
 assert.ok((await rpc(anon, "initialize", { protocolVersion: "2025-11-25" })).capabilities.tools);
-const tools = (await rpc(anon, "tools/list")).tools.map(t => t.name).sort();
+const classicCatalog = (await rpc(anon, "tools/list")).tools;
+const tools = classicCatalog.map(t => t.name).sort();
+assert.deepEqual(classicCatalog, JSON.parse(readFileSync(new URL("../shared-gpt/lib/mcp-tools.json", import.meta.url), "utf8")));
 assert.deepEqual(tools, ["download_file", "list_chats", "list_members", "read_messages", "send_message", "transfer_file"]);
 await tool(anon, "list_chats", {}, true);
 await tool(B, "list_chats", {}, true);
@@ -227,6 +229,22 @@ for (const [site, me, token] of [[B, meB, issued[0]], [E, meE, issued[1]]]) {
 console.log("PASS 03  Два приглашённых работают от своего имени, без прав владельца или сессии устройства");
 
 const messages = [];
+for (const taskEngine of ["Codex", "Classic"]) {
+  const task = { ...ref, text: "Ответь только ОК", taskEngine, recipientId: meE.id, requestId: randomUUID() };
+  await tool(B, "send_message", { ...task, recipientId: "@all" }, true);
+  await tool(B, "send_message", { ...task, text: "[SharedGPT:Codex]\nDuplicate" }, true);
+  const { message } = await tool(B, "send_message", task);
+  assert.equal(message.text, "[SharedGPT:" + taskEngine + "]\n" + task.text);
+  assert.equal(message.senderId, meB.id);
+  assert.equal(message.recipientId, meE.id);
+  assert.equal(message.source, "ai");
+  assert.deepEqual((await tool(B, "send_message", task)).message, message);
+  messages.push({ ...message, taskStatus: "sent" });
+  assert.deepEqual((await tool(E, "read_messages", ref)).messages, messages);
+  assert.deepEqual((await tool(B, "read_messages", ref)).messages, messages);
+  assert.deepEqual((await chat(owner, "history", ref)).messages, []);
+}
+console.log("PASS Classic MCP → Codex и Classic, две личные задачи со статусами, повтор без дубликата");
 for (const [from, to, sender, recipient] of [[B, E, meB, meE], [E, B, meE, meB]]) {
   const text = "Личный ответ " + sender.name;
   const file = { name: "ответ.txt", text };

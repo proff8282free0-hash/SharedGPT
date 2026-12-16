@@ -32,26 +32,27 @@ internal sealed partial class ChatService
         return result.Status;
     }
 
-    internal static object ReplyRequest(string roomId, string messageId, Guid attemptId, string text)
+    internal static object ReplyRequest(string roomId, string messageId, Guid attemptId, string text, bool reviewed = false)
     {
         int first = text.IndexOf('\n');
-        if (attemptId == Guid.Empty || first < 0 || text[..first] is not ("Ответ Codex" or "Codex reply") ||
+        if (attemptId == Guid.Empty || first < 0 || text[..first] is not ("Ответ Codex" or "Codex reply" or "Ответ Classic" or "Classic reply") ||
             string.IsNullOrWhiteSpace(text[(first + 1)..]) || text.Length > AgentExecution.TextLimit ||
             text.Contains('\0') || MessageActions.Protected(text))
-            throw new ChatError(L.Pick("Проверьте текст ответа Codex. В ответе нельзя передавать новые задания.",
-                "Check the Codex reply. A reply cannot contain new tasks."));
+            throw new ChatError(L.Pick("Проверьте текст ответа. В ответе нельзя передавать новые задания.",
+                "Check the reply. A reply cannot contain new tasks."));
         // The server derives the recipient exclusively from the original private task.
+        if (reviewed) return new { action = "taskReply", roomId, messageId, attemptId, text, reviewed };
         return new { action = "taskReply", roomId, messageId, attemptId, text };
     }
 
     internal async Task<ChatMessage> TaskReplyAsync(string roomId, string messageId, Guid attemptId,
-        string text, CancellationToken ct = default)
+        string text, CancellationToken ct = default, bool reviewed = false)
     {
-        var result = await Request<TaskConfirmation>(ReplyRequest(roomId, messageId, attemptId, text),
+        var result = await Request<TaskConfirmation>(ReplyRequest(roomId, messageId, attemptId, text, reviewed),
             DeviceToken, ct, messageAction: true);
         if (result.Status != "replied" || result.Message is not { Source: "ai", File: null } sent ||
             string.IsNullOrEmpty(sent.RecipientId) || sent.SenderId == sent.RecipientId ||
-            sent.Id == messageId || sent.Text != text)
+            string.IsNullOrEmpty(sent.Id) || sent.Id == messageId || sent.Text != text || sent.TaskReplyTo != messageId)
             throw TaskReceipt.Conflict();
         return sent;
     }
@@ -64,13 +65,20 @@ internal sealed class TaskReceipt(bool incoming)
     private long changed;
     private long retryAt;
     private TextBlock? label;
+    private Button? review;
+
+    internal void BindReview(Button button)
+    {
+        review = button;
+        Draw();
+    }
 
     internal static bool IsTask(ChatMessage message, string viewer) =>
-        message.Revision == 0 && message.Source is "chat" or "ai" &&
+        message.Revision == 0 && message.TaskReplyTo == null && message.Source is "chat" or "ai" &&
         !string.IsNullOrEmpty(message.Id) && !string.IsNullOrEmpty(message.SenderId) &&
         !string.IsNullOrEmpty(message.RecipientId) && message.SenderId != message.RecipientId &&
         (message.RecipientId == viewer || message.SenderId == viewer) &&
-        AgentExecution.TryParse(message.Text, out string engine, out string body) && engine == "Codex" &&
+        AgentExecution.TryParse(message.Text, out _, out string body) &&
         body.Any(ch => ch != '\uFEFF' && !char.IsWhiteSpace(ch));
 
     internal static ChatError Conflict() => new(L.Service("Состояние задания изменилось. Обновите переписку."));
@@ -84,7 +92,7 @@ internal sealed class TaskReceipt(bool incoming)
 
     internal bool VisibleAndWaiting(ScrollViewer viewport)
     {
-        if (Status is "completed" or "replied" or "failed" || label is not { IsVisible: true, ActualHeight: > 0 } ||
+        if (Status == "replied" || label is not { IsVisible: true, ActualHeight: > 0 } ||
             !label.IsDescendantOf(viewport)) return false;
         double top = label.TranslatePoint(default, viewport).Y;
         return top < viewport.ActualHeight && top + label.ActualHeight > 0;
@@ -94,7 +102,8 @@ internal sealed class TaskReceipt(bool incoming)
     {
         // Ignore a read started before the newer update. A new accepted attempt may follow
         // a failure or a stalled run, but delivery must never overwrite a later status.
-        if (changed > observed || !Known(status) || status == Status || Status is "completed" or "replied" ||
+        if (changed > observed || !Known(status) || status == Status || Status == "replied" ||
+            (Status == "completed" && status != "replied") ||
             (status == "delivered" && Status != "sent")) return false;
         Status = status;
         changed = version;
@@ -110,6 +119,8 @@ internal sealed class TaskReceipt(bool incoming)
 
     private void Draw()
     {
+        if (review != null)
+            review.Visibility = Status is "completed" or "replied" ? Visibility.Collapsed : Visibility.Visible;
         if (label == null) return;
         var (icon, name, hint) = Status switch
         {
@@ -119,7 +130,7 @@ internal sealed class TaskReceipt(bool incoming)
             "accepted" => ("●", L.Pick("Принято", "Accepted"),
                 L.Pick("Задание принято к выполнению.", "The task has been accepted.")),
             "running" => ("◷", L.Pick("Выполняется", "Running"),
-                L.Pick("Codex выполняет задание.", "Codex is working on the task.")),
+                L.Pick("Помощник выполняет задание.", "The assistant is working on the task.")),
             "completed" => ("✓", L.Pick("Выполнено", "Completed"),
                 L.Pick("Ответ остался на компьютере получателя.", "The reply stayed on the recipient’s computer.")),
             "replied" => ("↩", L.Pick("Ответ отправлен", "Replied"),
@@ -370,13 +381,14 @@ internal static class TaskStatusChecks
             throw new Exception("Invalid task action accepted");
         }
         var task = new ChatMessage("id", "from", "to", "[sharedgpt:codex]\r\nCheck", 10, null, "ai");
-        if (!TaskReceipt.IsTask(task, "from") || !TaskReceipt.IsTask(task, "to") || TaskReceipt.IsTask(task, "other"))
+        if (!TaskReceipt.IsTask(task with { Text = "[SharedGPT:Classic]\nTest" }, "to") ||
+            !TaskReceipt.IsTask(task, "from") || !TaskReceipt.IsTask(task, "to") || TaskReceipt.IsTask(task, "other"))
             throw new Exception("Task status audience");
         foreach (var bad in new[] { task with { Revision = 1 }, task with { Text = "[SharedGPT:Help]\nTest" },
-            task with { Text = "[SharedGPT:Classic]\nTest" }, task with { Text = " [SharedGPT:Codex]\nTest" },
+            task with { TaskReplyTo = "original" }, task with { Text = " [SharedGPT:Codex]\nTest" },
             task with { Text = "[SharedGPT:Codex]\n  " }, task with { Text = "Codex reply\nOK" },
             task with { SenderId = "to" }, task with { RecipientId = null } })
-            if (TaskReceipt.IsTask(bad, "to")) throw new Exception("Not a private Codex task");
+            if (TaskReceipt.IsTask(bad, "to")) throw new Exception("Not a private AI task");
 
         var attempt = Guid.NewGuid();
         var receipt = JsonSerializer.SerializeToElement(ChatService.StatusRequest("room", "id", "delivered", null));
@@ -394,6 +406,10 @@ internal static class TaskStatusChecks
             "Ответ Codex\n[sharedgpt:help]\nTest", "Codex reply\n" + new string('x', 12_000) })
             Denied(() => ChatService.ReplyRequest("room", "id", attempt, text));
 
+        var local = new TaskReceipt(false);
+        if (!local.Update("completed", 0, 1) || local.Update("failed", 1, 2) ||
+            !local.Update("replied", 1, 2) || local.Update("completed", 2, 3))
+            throw new Exception("Invalid transition after reviewing a local reply");
         var state = new TaskReceipt(true);
         var label = new TextBlock();
         state.Bind(label);

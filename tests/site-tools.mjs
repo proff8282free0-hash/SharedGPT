@@ -83,6 +83,7 @@ const window = { dispatchEvent(event) {
 } };
 const read = file => readFileSync(new URL("../shared-gpt/" + file, import.meta.url), "utf8");
 const source = read("app/SiteTools.tsx").replace(/^import .+$/gm, "").replace("export default function", "function");
+const taskSource = read("lib/task-text.ts").replace(/^export /gm, "");
 const translations = stripTypeScriptTypes(read("app/labels.ts")).replace(/^export /gm, "");
 const { translate, translateError, localizeTool, browserLocale } = new Function(
   translations + "\nreturn {translate, translateError, localizeTool, browserLocale};"
@@ -90,7 +91,7 @@ const { translate, translateError, localizeTool, browserLocale } = new Function(
 let locale = "ru";
 const site = new Function("document", "window", "fetch", "catalog", "useEffect",
   "useLanguage", "translate", "translateError", "localizeTool",
-  stripTypeScriptTypes(source) + "\nreturn SiteTools;")(
+  stripTypeScriptTypes(taskSource + "\n" + source) + "\nreturn SiteTools;")(
     browser, window, transport, JSON.parse(read("lib/mcp-tools.json")), install => { cleanup = install(); },
     () => ({locale, t: label => translate(locale, label)}), translate, translateError, localizeTool);
 
@@ -324,10 +325,38 @@ onDialog = nodes => {
   buttons(nodes)[0].onclick();
 };
 assert.match((await send(englishDraft)).error, /Cancelled/);
+assert.deepEqual(registry.get("send_message").inputSchema.properties.taskEngine.enum, ["Codex", "Classic"]);
+const taskProposal = () => ({ ...ref, recipientId, text: "Ответь только ОК", requestId: crypto.randomUUID(), taskEngine: "Classic" });
+onDialog = () => assert.fail("Invalid task must not be offered for confirmation");
+for (const invalid of [{ recipientId: "@all" }, { taskEngine: "" }, { taskEngine: null }, { file: englishDraft.file },
+    { text: "[SharedGPT:Codex]\nDuplicate" }, { text: "x".repeat(11981) }]) {
+  assert.match((await send({ ...taskProposal(), ...invalid })).error, /Specify Codex or Classic/);
+}
+onDialog = nodes => {
+  assert.ok(nodes.some(n => n.textContent === "Assistant task · Classic"));
+  assert.ok(nodes.some(n => n.value === "[SharedGPT:Classic]\nОтветь только ОК"));
+  buttons(nodes)[0].onclick();
+};
+assert.match((await send(taskProposal())).error, /Cancelled/);
+assert.match((await send({ ...ref, recipientId, requestId: crypto.randomUUID(),
+  text: "[SharedGPT:Classic]\nОтветь только ОК" })).error, /Cancelled/);
 assert.equal(sent, 3);
 cleanup();
 locale = "ru";
 site({ userId });
 assert.equal(registry.get("list_chats").title, "Мои чаты");
+const taskDraft = taskProposal();
+onDialog = nodes => {
+  assert.ok(nodes.some(n => n.textContent === "Задание для помощника · Classic"));
+  assert.ok(nodes.some(n => n.value === "[SharedGPT:Classic]\nОтветь только ОК"));
+  taskDraft.taskEngine = "Codex";
+  taskDraft.recipientId = "@all";
+  buttons(nodes)[1].onclick({ isTrusted: true });
+};
+const taskSent = await send(taskDraft);
+assert.equal(taskSent.message.text, "[SharedGPT:Classic]\nОтветь только ОК");
+assert.equal(taskSent.message.recipientId, recipientId);
+assert.equal(sent, 4);
+assert.equal(refreshed, 5);
 cleanup();
 console.log("PASS 07  Язык браузера, английские инструменты, ошибки и подтверждение, неизменность содержимого пользователя и возврат к русскому");

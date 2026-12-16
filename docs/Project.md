@@ -1,4 +1,4 @@
-# SharedGPT 1.5 · Source map / Состав проекта
+# SharedGPT 1.8.2 · Source map / Состав проекта
 
 Looking for the app? [Get the Windows installer or ZIP](https://github.com/proff8282free0-hash/SharedGPT/releases/latest) or [read the Wiki](https://github.com/proff8282free0-hash/SharedGPT/wiki).
 
@@ -15,6 +15,7 @@ Looking for the app? [Get the Windows installer or ZIP](https://github.com/proff
 | [classic](../classic) | Optional personal cloud relay, separate from the Windows panel | Необязательный личный облачный плагин для опытных пользователей |
 | [tests](../tests) | Isolated local integration checks | Изолированные проверки на локальном сервере |
 | [contract.md](../contract.md) | API objects, messages and transfer protocol | Структуры данных, сообщения и передача файлов |
+| [AI-tasks.md](AI-tasks.md) | Private tasks, permissions and replies in Codex and Classic | Личные задания, подтверждения и возврат ответа в Codex и Classic |
 
 ## Trace a private transfer
 
@@ -24,17 +25,21 @@ Looking for the app? [Get the Windows installer or ZIP](https://github.com/proff
 
 ## Windows updates · Обновления Windows
 
-[UpdateUi.cs](../desktop/UpdateUi.cs) shows the current version and changes in Russian or English. [Updates.cs](../desktop/Updates.cs) checks the latest release on GitHub, verifies the signed manifest and checks the downloaded installer before launch. The app asks before installation.
+[UpdateUi.cs](../desktop/UpdateUi.cs) shows the version and changes in Russian or English. [Updates.cs](../desktop/Updates.cs) checks the latest stable release and verifies the signed manifest. With permission, [PatchClient.cs](../desktop/PatchClient.cs) prepares compatible updates for installation on exit. The app restarts after a successful update.
 
-В разделе «Обновления» доступны версия, список изменений и ручная проверка. Установка начинается с согласия пользователя. Программа проверяет подпись описания выпуска, размер и SHA-256 установщика. [Инструкция для выпуска](../installer/Releasing.md) описывает подготовку следующей версии.
+В разделе «Обновления» доступны версия, список изменений и ручная проверка. Программа проверяет подписи манифестов и контрольные суммы файлов. Установленная копия с согласия пользователя применяет совместимое обновление при выходе и перезапускается. [Инструкция для выпуска](../installer/Releasing.md) описывает подготовку установщика и архива изменений.
 
 ## Проверка выпуска
 
-Версия для Windows собрана с .NET 10 для win-x64. Для модуля Codex используется .NET Framework 4.8. [Клиент](../desktop/Connections.cs) сверяет SHA-256 модуля из того же комплекта. Контрольная сумма всего ZIP указана [отдельно](releases/SHA256SUMS.txt).
+Версия для Windows собрана с .NET 10 для win-x64. Для модуля Codex используется .NET Framework 4.8. [Клиент](../desktop/Connections.cs) сверяет SHA-256 модуля из того же комплекта. [Описание выпуска](releases/1.8.2.md) и [контрольные суммы](releases/SHA256SUMS.txt) находятся в папке releases.
 
 [Проверки Windows](../tests/windows.mjs) используют только loopback и тестовые учётные записи. Обычный набор охватывает API, передачу файлов, Classic, веб-инструменты, клиент и Codex. Полный сценарий проверяет передачу 4 ГиБ по 820 частям с побайтовой сверкой. Персональные сеансы, служебные базы и рабочий идентификатор развёртывания в репозиторий не входят.
 
+В локальном тесте 1.8.2 проверены четыре направления между Codex и Classic с имитацией помощников. С тестовым отправителем три направления получили реальные ответы. В направлении Classic → Classic диалог сменился, поэтому распознавание и возврат готового ответа проверялись отдельно. Перетаскивание файлов проверялось программными событиями WPF.
+
 ## Scope of verification
+
+In local 1.8.2 tests, simulated assistants covered all four Codex and Classic routes. With a test sender, three routes received live answers. A conversation switch interrupted Classic → Classic, so a separate check used the completed answer to verify matching and private delivery. File drops used simulated WPF events.
 
 For 1.5.0, isolated Windows checks covered fresh setup, an upgrade from a test installer containing the 1.4.1 files, reinstallation and removal. The updater tests covered signature and checksum failures and a simulated update with the real release files. Users of the public 1.4.1 ZIP install 1.5.0 manually.
 

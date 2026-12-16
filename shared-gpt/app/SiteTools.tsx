@@ -4,6 +4,7 @@ import { translate, translateError, localizeTool, type Locale } from "./labels";
 
 import { useEffect } from "react";
 import catalog from "../lib/mcp-tools.json";
+import { taskError, taskText } from "../lib/task-text";
 
 type Args = Record<string, unknown>;
 type Person = { id: string; name: string };
@@ -171,6 +172,11 @@ function confirmSend(
   line("p", t("От имени ") + sender.name + " · " + sender.id.slice(-5));
   line("p", (room.isVault ? t("Папка «") + t("Файлы для ИИ") : t("Чат «") + room.name) + t("» · ") + room.id.slice(-5));
   line("strong", room.isVault ? t("В вашу личную папку") : recipient ? t("Лично для ") + recipient.name + " · " + recipient.id.slice(-5) : t("Всем участникам чата"));
+  const task = /^\[SharedGPT:(Codex|Classic)\]\r?\n/i.exec(text);
+  if (task) {
+    line("strong", t("Задание для помощника") + " · " + (task[1].toLowerCase() === "codex" ? "Codex" : "Classic"));
+    line("small", t("Задание может быть выполнено по разрешению получателя. Проверьте текст и выбранного помощника."));
+  }
   if (text) show(t("Сообщение"), text);
   if (attachment) {
     line("p", t("Файл «") + attachment.name + t("» · ") + attachment.size.toLocaleString(locale === "en" ? "en-US" : "ru-RU") + t(" байт"));
@@ -289,7 +295,10 @@ async function execute(name: string, input: unknown, userId: string, signal: Abo
     ...home,
     rooms: home.rooms.map(room => room.isVault ? { ...room, name: translate(locale, "Файлы для ИИ") } : room),
   };
-  const { roomId, recipientId, text } = args as Proposal;
+  const { roomId, recipientId } = args as Proposal;
+  const text = Object.hasOwn(args, "taskEngine") ? taskText(args) : (args as Proposal).text;
+  if (text === undefined || (recipientId === "@all" && /^\s*\[SharedGPT:(?:Codex|Classic)\]/i.test(text)))
+    throw new Notice(taskError);
   const target = await destination(home, roomId, recipientId, signal, userId);
   const attachment = await preview(args, signal, userId);
   if (!await confirmSend(home.me, target.room, target.recipient, text, attachment, signal, locale))
@@ -307,6 +316,9 @@ async function execute(name: string, input: unknown, userId: string, signal: Abo
     return result;
   }
   if (!record(result.message) || !result.message.id) throw new Notice("Сервис не подтвердил отправку сообщения.");
+  if (Object.hasOwn(args, "taskEngine") && (result.message.text !== text || result.message.senderId !== userId ||
+      result.message.recipientId !== recipientId || result.message.source !== "ai" || result.message.file !== null))
+    throw new Notice("Сервис не подтвердил отправку сообщения.");
   refresh(roomId);
   return result;
 }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, execute, type Person } from "./chat";
 import { assistantDownload, transferFile } from "./files";
+import { taskError, taskText } from "./task-text";
 
 const identifier = z.string().min(1).max(512).refine(value => value.trim() === value);
 const attachment = z.object({
@@ -15,6 +16,7 @@ const delivery = z.object({
   requestId: z.string().uuid(),
 });
 const send = delivery.extend({
+  taskEngine: z.enum(["Codex", "Classic"]).optional(),
   file: attachment.optional(),
   fileId: identifier.optional(),
 }).strict().refine(value => !value.file || !value.fileId);
@@ -71,7 +73,10 @@ async function runTool(me: Person, name: string, args: unknown) {
       return success(await assistantDownload(me, fileId, part, metadataOnly));
     }
     case "send_message": {
-      const { roomId, recipientId, text, file, fileId, requestId } = send.parse(args);
+      const parsed = send.parse(args);
+      const { roomId, recipientId, file, fileId, requestId } = parsed;
+      const text = Object.hasOwn(parsed, "taskEngine") ? taskText(parsed) : parsed.text;
+      if (text === undefined) return failure(taskError);
       const result = await run({
         action: "send", roomId, text, requestId,
         recipientId: recipientId === "@all" ? null : recipientId,
@@ -105,6 +110,8 @@ export async function callTool(me: Person | null, name: string, args: unknown) {
         return failure("Проверьте действие и его параметры. Для start укажите roomId, recipientId, text, requestId, name и size до 4 ГиБ. Для part нужны uploadId, part и data. Для complete и abort нужен только uploadId.");
       if (name === "download_file")
         return failure("Укажите fileId. Для чтения части используйте part от 1 до 820, для просмотра сведений без скачивания — metadataOnly.");
+      if (name === "send_message" && args && typeof args === "object" && Object.hasOwn(args, "taskEngine"))
+        return failure(taskError);
       if (name === "send_message")
         return failure("Для отправки нужны roomId, recipientId, text и UUID запроса. Для пересылки укажите fileId, для нового вложения — file с именем и ровно одним из полей data или text.");
       return failure("Проверьте параметры инструмента и используйте точные идентификаторы.");

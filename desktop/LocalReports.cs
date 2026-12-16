@@ -18,12 +18,16 @@ internal static class LocalReports
     private static bool Known(string code) => code is
         "app.start" or "app.exit" or "app.unobserved" or "app.error" or "app.request-failed" or
         "update.start" or "update.completed" or "update.failed" or "settings.save-failed" or
+        "task.review" or "task.approved" or "task.verify" or "classic.wait" or "classic.matched" or
         "task.accepted" or "task.running" or "task.completed" or "task.failed" or "task.cancelled" or
         "reply.sent" or "reply.failed" or "status.failed" or
         "codex.start" or "codex.cli-missing" or "codex.workspace" or "codex.policy" or "codex.features" or
         "codex.mcp" or "codex.launch" or "codex.timeout" or "codex.cancelled" or "codex.exit" or
         "codex.output-limit" or "codex.notice" or "codex.turn-failed" or "codex.protocol" or
         "codex.unsafe-item" or "codex.incomplete" or "codex.invalid-text" or "codex.success";
+
+    private static bool KnownFailure(string code) => code is
+        "app.error" or "task.review-error" or "task.execute-error" or "task.reply-error";
 
     private static string VersionNumber => typeof(LocalReports).Assembly.GetName().Version!.ToString(3);
 
@@ -32,10 +36,20 @@ internal static class LocalReports
         if (Known(code)) Write(false, code);
     }
 
+    internal static void Failure(string code, Exception error)
+    {
+        if (KnownFailure(code)) WriteException(false, code, error);
+    }
+
     // Only the first unhandled exception is recorded. Do not retain the exception.
     internal static void Crash(Exception? error, bool ui)
     {
         if (Interlocked.Exchange(ref crashing, 1) != 0) return;
+        WriteException(true, ui ? "crash.ui" : "crash.runtime", error);
+    }
+
+    private static void WriteException(bool crash, string code, Exception? error)
+    {
         try
         {
             var category = error switch
@@ -51,8 +65,8 @@ internal static class LocalReports
                 System.Runtime.InteropServices.COMException => "com",
                 _ => "other"
             };
-            var details = new StringBuilder(ui ? "crash.ui " : "crash.runtime ");
-            details.Append(category).Append(' ').Append((error?.HResult ?? 0).ToString("X8"));
+            var details = new StringBuilder(code).Append(' ').Append(category).Append(' ')
+                .Append((error?.HResult ?? 0).ToString("X8", CultureInfo.InvariantCulture));
             // Assembly-local method numbers + IL offsets are useful with the
             // matching build. Do not stringify the exception or a stack frame.
             if (error is not null and not OutOfMemoryException)
@@ -70,9 +84,9 @@ internal static class LocalReports
                 }
                 catch (Exception) { } // Missing metadata must not suppress the record.
             }
-            Write(true, details.ToString());
+            Write(crash, details.ToString());
         }
-        catch (Exception) { } // Let the original exception propagate through WPF / CLR.
+        catch (Exception) { } // Diagnostics must not change the original exception handling.
     }
 
     private static void RejectLink(string path)
@@ -133,13 +147,14 @@ internal static class LocalReports
     {
         if (line.Length > 240) return false;
         var fields = line.Split(' ', 4);
-        if (fields.Length != (crash ? 4 : 3) ||
+        if (fields.Length < 3 ||
             !DateTime.TryParseExact(fields[0], Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var stamp) ||
             stamp.ToString(Timestamp, CultureInfo.InvariantCulture) != fields[0] ||
             !Version.TryParse(fields[1], out var version) || version.Build < 0 ||
             version.ToString(3) != fields[1]) return false;
-        if (!crash) return Known(fields[2]);
-        return (fields[2] is "crash.ui" or "crash.runtime") && Regex.IsMatch(fields[3],
+        if (fields.Length == 3) return !crash && Known(fields[2]);
+        bool allowed = crash ? fields[2] is "crash.ui" or "crash.runtime" : KnownFailure(fields[2]);
+        return allowed && Regex.IsMatch(fields[3],
             @"\A(io|access|http|json|memory|null|argument|operation|com|other) [0-9A-F]{8}( [0-9A-F]{8}\+[0-9A-F]{8}){0,6}\z");
     }
 
@@ -195,6 +210,51 @@ internal static class LocalReports
     }
 
 #if SHARED_GPT_SMOKE
+    private static void CheckHandledFailures(string current, string crash)
+    {
+        string[] stages = ["task.review", "task.approved", "task.verify", "classic.wait", "classic.matched", "app.error"];
+        string[] failures = ["app.error", "task.review-error", "task.execute-error", "task.reply-error"];
+        int before = File.ReadAllLines(current).Length;
+        foreach (var code in stages) Event(code);
+        const string marker = "SyntheticExceptionDetail";
+        var error = new InvalidOperationException(marker);
+        try { throw error; }
+        catch (InvalidOperationException ex)
+        {
+            foreach (var code in failures) Failure(code, ex);
+            Failure("app.start", ex);
+            Failure("crash.ui", ex);
+            Failure(marker, ex);
+        }
+
+        var added = File.ReadAllLines(current).Skip(before).ToArray();
+        if (added.Length != stages.Length + failures.Length || new FileInfo(crash).Length != 0)
+            throw new Exception("Handled failure count or section");
+        string report = Snapshot(true, false);
+        for (int i = 0; i < added.Length; i++)
+        {
+            var line = added[i];
+            if (!Valid(line, false) || Valid(line, true) || line.Contains(marker) || !report.Contains(line))
+                throw new Exception("Unsafe or missing handled failure");
+            string details = line.Split(' ', 3)[2];
+            if (i < stages.Length ? details != stages[i] :
+                !details.StartsWith($"{failures[i - stages.Length]} operation {error.HResult:X8} 06", StringComparison.Ordinal))
+                throw new Exception("Expected event or category, HRESULT and local method token");
+        }
+
+        string prefix = "2026-01-01T00:00:00.000Z 1.8.1 ";
+        const string metadata = " io 80070002";
+        if (!Valid(prefix + "app.error" + metadata, false) ||
+            !Valid(prefix + "crash.runtime" + metadata, true) ||
+            Valid(prefix + "task.review-error", false) || Valid(prefix + "app.start" + metadata, false) ||
+            Valid(prefix + "crash.ui" + metadata, false) || Valid(prefix + "app.error operation BAD", false) ||
+            Valid(prefix + "app.error " + marker + " 80070002", false) ||
+            Valid(prefix + "app.error" + metadata + string.Concat(Enumerable.Repeat(" 06000001+00000000", 7)), false))
+            throw new Exception("Invalid diagnostics schema");
+        File.AppendAllText(current, added[^1] + " " + marker + "\n", Encoding.ASCII);
+        if (Snapshot(true, false).Contains(marker)) throw new Exception("Malformed report exported");
+    }
+
     internal static void Check()
     {
         const string secret = "private-text/attachment.txt";
@@ -210,9 +270,13 @@ internal static class LocalReports
             File.ReadAllText(current).Contains(secret)) throw new Exception("Report bounds or event allowlist");
         File.AppendAllText(current, File.ReadAllText(current).TrimEnd() + " " + secret + "\n");
         using (File.Open(current, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
             Event("codex.success"); // Locked reports must not interrupt the application.
+            Failure("app.error", new IOException());
+        }
         var crash = Path.Combine(crashes, "current.log");
         File.WriteAllText(crash, "", Encoding.ASCII);
+        CheckHandledFailures(current, crash);
         try { throw new IOException(secret); }
         catch (Exception ex) { Crash(ex, true); Crash(ex, false); }
         finally { Interlocked.Exchange(ref crashing, 0); }
@@ -225,9 +289,10 @@ internal static class LocalReports
         string export = Path.Combine(events, "demo.txt");
         Save(export, true, true);
         string both = File.ReadAllText(export);
-        if (report.Contains("crash.ui") || failure.Contains("codex.start") ||
+        if (report.Contains("crash.ui") || failure.Contains("codex.start") || failure.Contains("task.review-error") ||
             !report.Contains("codex.start") || !failure.Contains("crash.ui") ||
-            both.Contains(secret) || !both.Contains("codex.start") || !both.Contains("crash.ui"))
+            both.Contains(secret) || !both.Contains("codex.start") || !both.Contains("crash.ui") ||
+            !both.Contains("task.review-error operation "))
             throw new Exception("Report separation or redaction");
         Console.WriteLine("OK local reports and crashes, rotation, locked file, private data excluded, selective export");
     }

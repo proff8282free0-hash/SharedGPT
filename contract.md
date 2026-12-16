@@ -40,11 +40,16 @@ Six MCP tools are shared by the service, Classic relay, site tools and local Cod
 - A successful send requires a server receipt for the expected recipient. The model's natural-language reply is independent. Manual one-shot delivery remains available with the commands option off. Closing the panel stops monitoring.
 - Windows and the site have separate saved language preferences. English and Russian display strings do not alter IDs, stored messages, filenames, account permissions, room membership or tool argument names.
 
-## Private Codex tasks (1.7.1)
+<a id="private-codex-tasks-171"></a>
+## Private AI tasks
 
-A task is a private message to another room member. Its first line is exactly `[SharedGPT:Codex]` (case-insensitive), followed by LF or CRLF and nonblank task text. Classic and PC help use separate flows. Only the original recipient can post receipts or submit an automatic reply. An optional `X-SharedGPT-Viewer` header must match the URL-encoded current member ID.
+**SharedGPT 1.8.2.** Both assistants support task status and replies linked to the original message. Use `taskEngine` in MCP or an explicit Classic panel command. See the [Windows guide](docs/AI-tasks.md#english) for all four routes.
 
-In `history` and both `read_messages` tools, only visible, unedited private Codex tasks include `taskStatus` on the message itself. Its value is `sent` until a status is recorded, then the current state. Other messages and `send` responses omit this field. Neither history nor the tools expose `attemptId`.
+In local and hosted MCP, `send_message` accepts optional `taskEngine` with the exact value `Codex` or `Classic`. Pass `roomId` and the ID of one other member in `recipientId`, plus `requestId` (UUID v4, reused on retry) and nonblank `text`. With this option, omit `file` and `fileId`. Reject `@all` and any `[SharedGPT:` marker in the body. The tool prepends the chosen marker and LF before sending. The total limit is 12,000 UTF-16 code units including the prefix. Without `taskEngine`, explicit two-line tasks and ordinary sends retain their previous format.
+
+A task is a private message to another room member. Its first line is exactly `[SharedGPT:Codex]` or `[SharedGPT:Classic]` (case-insensitive), followed by LF or CRLF and nonblank task text. Ordinary messages and `[SharedGPT:Help]` requests do not start a task. Only the original recipient can post receipts or submit a reply. An optional `X-SharedGPT-Viewer` header must match the URL-encoded current member ID.
+
+In `history` and both `read_messages` tools, only visible, unedited private tasks include `taskStatus` on the message itself. Its value is `sent` until a status is recorded, then the current state. Other messages and `send` responses omit this field. Neither history nor the tools expose `attemptId`.
 
 The `history` response also includes `taskStates`, a sparse map keyed by visible message IDs on the current page. Tasks still at `sent` have no entry in this map. Status changes leave message revisions unchanged. A `delivered` receipt means the active client received the task. It does not confirm that anyone read it.
 
@@ -55,10 +60,11 @@ Send UTF-8 JSON to `POST /api/messages`. Include `roomId` and the original `mess
 | `taskStatus` | `status: "delivered"` without an attempt ID | `{status}` with the current state. Repeating delivery cannot move it backwards. |
 | `taskStatus` | `status: "accepted"` and a fresh UUID in `attemptId` | Starts a new attempt. Returns `{status}`. |
 | `taskStatus` | `status` of `running`, `completed` or `failed` and the current `attemptId` | Returns `{status}`. A completed answer stays local. |
-| `taskReply` | Current `attemptId` and `text` | From `running` only. Returns `{message, status: "replied"}`. |
+| `taskReply` | Current `attemptId` and `text` | Automatic reply from `running` only. Returns `{message, status: "replied"}`. |
+| `taskReply` | Current `attemptId`, reviewed `text` and `reviewed: true` | Reply after user review from `completed` only. Returns the same response shape. |
 
-An accepted attempt can enter `running` or `failed`. A running attempt can finish locally, fail or submit a private reply. A new attempt can replace a failed one or an accepted or running one after five minutes without a transition. A superseded attempt cannot post results. Treat `completed` and `replied` as final. On a state conflict, refresh the room history.
+An accepted attempt can enter `running` or `failed`. A running attempt can finish locally, fail or submit a private reply. A new attempt can replace a failed one or an accepted or running one after five minutes without a transition. A superseded attempt cannot post results. A completed task can only advance to `replied` after review. On a state conflict, refresh the room history.
 
-A reply begins with `Ответ Codex\n` or `Codex reply\n`, followed by nonblank text, at most 12,000 UTF-16 code units including the prefix. The reply cannot contain a `[SharedGPT:` marker. The server derives the only recipient from the original sender, sets `source` to `ai` and records the reply and final state together. Repeating an identical valid submission cannot create a duplicate.
+A reply begins with `Ответ Codex\n` or `Codex reply\n` for Codex, `Ответ Classic\n` or `Classic reply\n` for Classic, followed by nonblank text, at most 12,000 UTF-16 code units including the prefix. The reply cannot contain a `[SharedGPT:` marker. The server derives the only recipient from the original sender, sets `source` to `ai` and records the reply and final state together. Match the reply’s `taskReplyTo` to the original `message.id` in the receipt, history or `read_messages`. Repeating an identical valid submission cannot create a duplicate.
 
-The Windows client requires explicit permission to share replies without review. One-time consent and consent for up to five future private text tasks from a chosen member in the current room are separate and off by default. Never send local diagnostics as a task reply. If delivery is unconfirmed, check history before sending manually.
+The Windows client requires explicit permission to share replies without review. Classic requires separate approval for every task. Only Codex can accept up to five future private text tasks without files from one chosen member in the current room. One-time and future auto-reply permissions are separate and off by default. Never send local diagnostics as a task reply. If delivery is unconfirmed, check history before sending manually.

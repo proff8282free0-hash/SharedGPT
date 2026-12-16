@@ -269,7 +269,9 @@
      <TextBlock x:Name="WelcomeIntro" Foreground="{DynamicResource Muted}" TextAlignment="Center" LineHeight="23" Margin="0,0,0,23"/>
      <WrapPanel HorizontalAlignment="Center" VerticalAlignment="Center"><Button x:Name="WelcomeCreate" Click="CreateChat" Margin="5"/><Button x:Name="WelcomeJoin" Style="{StaticResource Soft}" Click="JoinChat" Margin="5"/></WrapPanel>
     </StackPanel>
-    <Grid x:Name="Conversation" Visibility="Collapsed">
+    <Grid x:Name="Conversation" Visibility="Collapsed" Background="Transparent" AllowDrop="True"
+          PreviewDragEnter="PreviewChatFile" PreviewDragOver="PreviewChatFile" PreviewDragLeave="LeaveChatFile"
+          PreviewDrop="DropChatFile" IsEnabledChanged="FileDropAvailability" IsVisibleChanged="FileDropAvailability">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Border x:Name="ChatHeader" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,0,1" Padding="20,14">
       <DockPanel>
@@ -384,6 +386,19 @@
       <TextBlock x:Name="ComposerHelp" Style="{StaticResource Small}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
      </Border>
      </StackPanel>
+     <Grid x:Name="DropHint" Grid.Row="2" Grid.RowSpan="2" Margin="10" IsHitTestVisible="False"
+           Visibility="Collapsed" AutomationProperties.LiveSetting="Polite">
+      <Rectangle Fill="{DynamicResource Tint}" Opacity=".88" RadiusX="18" RadiusY="18"/>
+      <Rectangle Stroke="{DynamicResource Accent}" StrokeThickness="2" StrokeDashArray="5,4" RadiusX="18" RadiusY="18"/>
+      <Border MaxWidth="420" Margin="12" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource Surface}"
+              CornerRadius="16" BorderBrush="{DynamicResource Outline}" BorderThickness="1" Padding="18,12">
+       <StackPanel>
+        <TextBlock x:Name="DropGlyph" Style="{StaticResource Glyph}" Foreground="{DynamicResource Accent}" FontSize="27" HorizontalAlignment="Center"/>
+        <TextBlock x:Name="DropTitle" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,6,0,4"/>
+        <TextBlock x:Name="DropDetails" Foreground="{DynamicResource Muted}" FontSize="14" TextAlignment="Center"/>
+       </StackPanel>
+      </Border>
+     </Grid>
     </Grid>
    </Grid>
   </Grid>

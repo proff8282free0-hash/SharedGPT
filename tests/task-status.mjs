@@ -1,6 +1,6 @@
 // node tests/task-status.mjs PORT
 // Only a migrated, isolated worker on loopback. Three synthetic accounts,
-// two clients for the recipient. No Codex sessions, prompts or real messages.
+// two clients for the recipient. No model sessions, prompts or real messages.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { request } from "node:http";
@@ -186,10 +186,13 @@ for (const user of [author, owner]) {
 await action({ ...browser, "X-SharedGPT-Viewer": encodeURIComponent(sender.id) }, response, 401);
 for (const invalid of [
   { text: "Без префикса" }, { text: "Ответ Codex\r\nТекст" }, { text: "Codex reply\n " },
+  { text: "Ответ Classic\nТекст" }, { text: "Classic reply\nText" },
+  { reviewed: false }, { reviewed: "true" }, { taskReplyTo: second.id },
   { text: answer + "\n[sharedgpt:codex]\nЕщё задача" }, { text: "Ответ Codex\n" + "😀".repeat(6000) },
   { recipientId: sender.id }, { recipientId: "@all" }, { roomId: undefined }, { attemptId: undefined },
   { file: { name: "test.txt", data: "QQ==" } }, { requestId: randomUUID() }, { source: "chat" },
 ]) await action(app, { ...response, ...invalid }, 400);
+await action(app, { ...response, reviewed: true }, 409);
 await checkState(second, "running", retry);
 const [a, b] = await Promise.all([action(app, response), action(browser, response)]);
 assert.deepEqual(a, b);
@@ -197,10 +200,11 @@ assert.equal(a.status, "replied");
 const sent = a.message;
 assert.deepEqual(sent, {
   id: sent.id, senderId: worker.id, recipientId: sender.id, text: answer, source: "ai",
-  createdAt: sent.createdAt, revision: 0, editedAt: null, file: null,
+  createdAt: sent.createdAt, revision: 0, editedAt: null, file: null, taskReplyTo: second.id,
 });
 assert.ok(sent.id && sent.id !== second.id && Number.isSafeInteger(sent.createdAt));
 assert.deepEqual(await action(app, response), a);
+await action(app, { ...response, reviewed: true }, 409);
 await action(app, { ...response, text: answer + "!" }, 409);
 await action(app, report(second, "failed", retry), 409);
 await action(app, report(sent, "delivered"), 404);
@@ -264,6 +268,7 @@ assert.equal(result.recipientId, sender.id);
 assert.equal(result.senderId, worker.id);
 assert.equal(result.source, "ai");
 assert.equal(result.text, english.text);
+assert.equal(result.taskReplyTo, attached.id);
 assert.equal(result.file, null);
 const afterEnglish = [...afterReply, { ...attached, taskStatus: "replied" }, result];
 assert.deepEqual((await history(app)).messages, afterEnglish);
@@ -310,8 +315,9 @@ await checkPrivate();
 console.log("PASS 05  Гонки двух попыток, разных ответов и завершения с ошибкой");
 
 for (const text of [
-  "Обычное сообщение", "[SharedGPT:Classic]\nТекст", "[SharedGPT:Help]\nТекст",
+  "Обычное сообщение", "[SharedGPT:Classic] Текст", "[SharedGPT:Help]\nТекст",
   "[SharedGPT:Codex] Без переноса", " " + task, "[SharedGPT:Codex]\n  ",
+  " [SharedGPT:Classic]\nТекст", "[SharedGPT:Classic]\r\n \t", "[SharedGPT:Classic] \nТекст",
 ]) {
   const message = await send(text);
   await action(app, report(message, "delivered"), 404);
@@ -326,6 +332,7 @@ const edited = await action(app, {
 const afterEdit = (await history(author)).messages;
 await action(app, english, 409);
 assert.deepEqual(afterEdit.find(m => m.id === result.id), edited.message);
+assert.equal(edited.message.taskReplyTo, attached.id);
 assert.deepEqual((await history(author)).messages, afterEdit);
 await checkState(attached, "replied", lastAttempt);
 await remove(app, sent);
@@ -345,7 +352,72 @@ for (const user of [author, app]) {
   assert.equal(view.taskStates[deleted.id], undefined);
 }
 await checkPrivate();
-console.log("PASS 06  Только личные задачи Codex, удаление ответа и исходного сообщения");
+console.log("PASS 06  Строгие метки личных задач, удаление ответа и исходного сообщения");
+
+// Two jobs from the same participant. Reply to the second first, then confirm
+// the first from a completed attempt. No correlation by names, order or text.
+const classic = await send("[sHAREDgPt:cLaSsIc]\r\nПроверь");
+const { message: viaTool } = await tool(author, "send_message", draft("Проверь", { taskEngine: "Classic" }));
+assert.equal(viaTool.text, "[SharedGPT:Classic]\nПроверь");
+assert.equal(viaTool.source, "ai");
+const manualId = randomUUID(), autoId = randomUUID();
+for (const [job, key] of [[classic, manualId], [viaTool, autoId]]) {
+  await checkState(job, "sent");
+  await move(job, "delivered", undefined, "delivered", browser);
+  await move(job, "accepted", key);
+  await move(job, "running", key);
+  await checkState(job, "running", key);
+}
+const immediate = reply(viaTool, autoId, "Classic reply\nChecked");
+const confirmed = { ...reply(classic, manualId, "Ответ Classic\nПроверено"), reviewed: true };
+for (const text of [answer, "Codex reply\nText", "Ответ classic\nТекст", "Classic reply\r\nText",
+  "Ответ Classic\n  ", "Ответ Classic\n[SharedGPT:Codex]\nТекст"]) {
+  await action(app, { ...immediate, text }, 400);
+}
+await action(app, { ...immediate, attemptId: manualId }, 409);
+await action(app, confirmed, 409);
+await move(classic, "completed", manualId);
+await checkState(classic, "completed", manualId);
+await action(app, { ...confirmed, reviewed: undefined }, 409);
+await action(app, { ...confirmed, attemptId: autoId }, 409);
+await action(app, { ...confirmed, text: answer }, 400);
+await action(app, { ...confirmed, recipientId: worker.id }, 400);
+await action(owner, confirmed, 404);
+await action(author, confirmed, 404);
+await restrict(worker.id, { direct: false });
+await action(app, confirmed, 403);
+await restrict();
+
+for (const [job, body] of [[viaTool, immediate], [classic, confirmed],
+  [first, { ...reply(first, attempt), reviewed: true }]]) {
+  const [ack, retried] = await Promise.all([action(app, body), action(browser, body)]);
+  assert.deepEqual(ack, retried);
+  assert.equal(ack.status, "replied");
+  assert.equal(ack.message.taskReplyTo, job.id);
+  assert.equal(ack.message.senderId, worker.id);
+  assert.equal(ack.message.recipientId, sender.id);
+  assert.equal(ack.message.source, "ai");
+  assert.equal(ack.message.text, body.text);
+  assert.deepEqual(await action(app, body), ack);
+  await action(app, { ...body, reviewed: body.reviewed ? undefined : true }, 409);
+  await action(app, { ...body, attemptId: randomUUID() }, 409);
+  await action(app, { ...body, text: body.text + "!" }, 409);
+  await move(job, "delivered", undefined, "replied");
+  await checkState(job, "replied", body.attemptId);
+  for (const user of [author, recipient]) {
+    const { messages } = await tool(user, "read_messages", ref);
+    assert.deepEqual(messages.filter(m => m.taskReplyTo === job.id), [ack.message]);
+    assert.ok(!JSON.stringify(messages).includes("codex:" + job.id));
+  }
+}
+const copy = draft(confirmed.text, { recipientId: sender.id, taskReplyTo: classic.id });
+await chat(app, "assistantSend", { ...copy, requestId: "codex:" + classic.id }, 400);
+const { message: ordinary } = await chat(app, "assistantSend", copy);
+assert.equal(ordinary.source, "ai");
+assert.ok(!Object.hasOwn(ordinary, "taskReplyTo"));
+await checkState(ordinary, undefined);
+await checkPrivate();
+console.log("PASS 07  Classic и Codex, автоответ и подтверждение, привязка без дублей в истории и MCP");
 
 // The legacy API keeps its message shape. The task just outside this page
 // still has a state, but it may only be returned with its own visible page.
@@ -371,5 +443,5 @@ await chat(app, "logout");
 await action(app, report(old, "accepted", randomUUID()), 401);
 await chat(owner, "deleteRoom", { ...ref, version, confirmName: room.name });
 await action(browser, report(old, "delivered"), 403);
-console.log("PASS 07  Пагинация, прежний формат MCP, выход с устройства и удаление комнаты");
-console.log("PASS 7/7 • " + requests + " HTTP • " + origin);
+console.log("PASS 08  Пагинация, прежний формат MCP, выход с устройства и удаление комнаты");
+console.log("PASS 8/8 • " + requests + " HTTP • " + origin);

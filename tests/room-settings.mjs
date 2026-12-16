@@ -234,7 +234,7 @@ for (const [message, text, source] of [[helpTicket, help, "ai"], [humanTask, tas
   assert.equal(message.source, source);
   assert.equal(message.text, text);
 }
-const visibleTasks = [group, direct, manual, { ...humanTask, taskStatus: "sent" }, appTask,
+const visibleTasks = [group, direct, manual, { ...humanTask, taskStatus: "sent" }, { ...appTask, taskStatus: "sent" },
   { ...mcpTask, taskStatus: "sent" }, helpTicket];
 assert.deepEqual(await history(carol), visibleTasks);
 assert.deepEqual((await tool(carol, "read_messages", ref)).messages, visibleTasks);

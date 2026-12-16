@@ -8,6 +8,7 @@ import { runInNewContext } from "node:vm";
 import { crc32, deflateSync } from "node:zlib";
 import { eligiblePng, fetchPng, imageLimit, ImageSessionExpired, queuePreview, staticPng, visibleTo } from "../shared-gpt/app/chatImages.ts";
 import { sendRestriction, splitTask, taskHeader, helpFormat } from "../shared-gpt/app/roomControls.ts";
+import { applyOlderStates, messageTask, olderTaskPage, withTaskStates } from "../shared-gpt/app/taskStatus.ts";
 import { english } from "../shared-gpt/app/labels.ts";
 
 const source = name => readFileSync(new URL("../shared-gpt/app/" + name, import.meta.url), "utf8").replaceAll("\r\n", "\n");
@@ -153,10 +154,62 @@ for (const bad of [help.toLowerCase(), " " + help, help.replace("\n", " "), task
   assert.ok(sendRestriction(permitted, recipient, bad));
 for (const right of ["ai", "direct"])
   assert.ok(sendRestriction({ permissions: { ...rights, [right]: false } }, recipient, help));
-for (const name of ["ChatImage.tsx", "Chat.tsx", "MessageEditor.tsx", "roomControls.ts"]) {
+for (const name of ["ChatImage.tsx", "Chat.tsx", "MessageEditor.tsx", "roomControls.ts", "TaskProgress.tsx"]) {
   for (const match of source(name).matchAll(/"([^"\n]*[а-яё][^"\n]*)"/gi)) assert.ok(english[match[1]], match[1]);
 }
 console.log("PASS help requests, no broadcast or attachments, RU and EN labels");
+
+const jobs = ["Classic", "Codex"].map(model => {
+  const text = taskHeader(model).toLowerCase().replace("\n", "\r\n") + "Check";
+  const job = { id: randomUUID(), senderId: sender, recipientId: recipient, revision: 0, text };
+  assert.deepEqual(splitTask(text), { model, body: "Check" });
+  assert.deepEqual(messageTask(job), { model, body: "Check" });
+  assert.equal(english["Статус задания " + model], model + " task status");
+  assert.equal(sendRestriction(permitted, recipient, text), "");
+  for (const bad of [" " + text, taskHeader(model) + "\t ", text.replace("\r\n", " ")]) {
+    assert.ok(sendRestriction(permitted, recipient, bad));
+    assert.equal(messageTask({ ...job, text: bad }), null);
+  }
+  for (const invalid of [{ recipientId: null }, { recipientId: sender }, { revision: 1 }, { text: help }]) {
+    const row = { ...job, ...invalid };
+    assert.equal(withTaskStates([row], { [job.id]: "running" })[0], row);
+  }
+  return job;
+});
+assert.deepEqual(withTaskStates(jobs, {}).map(m => m.taskState), ["sent", "sent"]);
+const [classicJob, codexJob] = jobs;
+const older = withTaskStates(jobs, { [classicJob.id]: "completed", [codexJob.id]: "failed" });
+const rows = [...older, ...Array.from({ length: 50 }, () => ({ id: randomUUID() }))];
+const rect = () => ({ top: 0, left: 0, bottom: 60, right: 200 });
+const badges = older.map(row => ({
+  dataset: { taskId: row.id, state: row.taskState }, isConnected: true,
+  getBoundingClientRect: rect, closest: () => ({ getBoundingClientRect: rect }), contains: () => true,
+}));
+const timeline = { querySelectorAll: () => badges };
+const screen = {
+  innerHeight: 600, innerWidth: 800,
+  document: { visibilityState: "visible", hasFocus: () => true, querySelector: () => null, elementFromPoint: () => ({}) },
+};
+const oldScreen = Object.getOwnPropertyDescriptors(globalThis);
+try {
+  Object.assign(globalThis, screen);
+  assert.equal(olderTaskPage(rows, timeline, owner), undefined);
+  const plan = olderTaskPage(rows, timeline, recipient);
+  assert.equal(plan.before, rows[2].id);
+  assert.equal(plan.changes({ [classicJob.id]: "running", [codexJob.id]: "delivered" }).size, 0);
+  const updates = plan.changes({ [classicJob.id]: "replied", [codexJob.id]: "accepted" });
+  const updated = applyOlderStates(rows, updates);
+  assert.deepEqual(updated.slice(0, 2).map(row => row.taskState), ["replied", "accepted"]);
+  assert.equal(updated[2], rows[2]);
+  badges[0].isConnected = false;
+  assert.equal(plan.changes({ [classicJob.id]: "replied" }).size, 0);
+} finally {
+  for (const key of Object.keys(screen)) {
+    if (oldScreen[key]) Object.defineProperty(globalThis, key, oldScreen[key]);
+    else delete globalThis[key];
+  }
+}
+console.log("PASS Classic and Codex private tasks, strict markers, older page retries and reviewed replies");
 
 // Edit or delete the author's private PNG without changing its recipient.
 // Only the client state is simulated here. The message-actions suite covers

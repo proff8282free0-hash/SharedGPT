@@ -2,11 +2,11 @@
 import {useLanguage, LanguagePicker} from "./Language";
 import {translateError} from "./labels";
 import {EmojiTray, RoomEditor} from "./RoomEditor";
-import {checkTaskFile, messageLimit, sendRestriction, splitTask, taskHeader, taskModels, type RoomSettings} from "./roomControls";
+import {checkTaskFile, messageLimit, sendRestriction, splitHelp, splitTask, taskHeader, taskModels, type RoomSettings} from "./roomControls";
 import {ChatImage} from "./ChatImage";
 import {eligiblePng, visibleTo} from "./chatImages";
 import {editable, MessageEditor, type ChatMessage as Msg} from "./MessageEditor";
-import {applyOlderStates, olderTaskPage, personalCodex, withTaskStates, type TimelineMessage} from "./taskStatus";
+import {applyOlderStates, messageTask, olderTaskPage, withTaskStates, type TimelineMessage} from "./taskStatus";
 import {TaskProgress} from "./TaskProgress";
 import {useCallback,useEffect,useEffectEvent,useRef,useState, type ClipboardEvent, type ReactNode} from "react";
 import Image from "next/image";
@@ -605,7 +605,7 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
        {msgs.map((m,i)=>{
         if(!visibleTo(me.id,m.senderId,m.recipientId))return null;
         const mine=m.senderId===me.id;
-        const task=m.recipientId?splitTask(m.text):null;
+        const task=!room.isVault&&m.recipientId?(messageTask(m)??splitHelp(m.text)):null;
         return <div key={m.id}>{(!i||day(m.createdAt)!==day(msgs[i-1].createdAt))&&<div className="date">{day(m.createdAt)}</div>}
         <article className={mine?"mine":""}>
          {!mine&&<Icon name={name(m.senderId)} person/>}
@@ -622,8 +622,8 @@ export default function Chat({signed,signIn,signOut,desktop,classic,join}:Props)
                onClick={()=>{open("deleteMessage");setValue(m.id)}}><Trash2/></button>
            </div>}
           </div>
-          {!room.isVault&&task&&personalCodex(m)?
-            <TaskProgress viewer={me.id} roomId={room.id} messageId={m.id} body={task.body} state={m.taskState}
+          {task&&task.model!=="Help"?
+            <TaskProgress viewer={me.id} roomId={room.id} messageId={m.id} model={task.model} body={task.body} state={m.taskState}
               confirm={m.recipientId===me.id&&ready&&!nav&&!dialog} delivered={delivered} expire={expireSession}/>:
             m.text&&<div className="body">{task?.body||m.text}</div>}
           {task?.model==="Help"&&!mine&&<small className="help-note">{t("Эту заявку можно подтвердить только в приложении для Windows.")}</small>}

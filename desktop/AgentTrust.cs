@@ -25,7 +25,8 @@ internal sealed class AgentTrustSession(string roomId, string recipientId, strin
     public bool Matches(string? room, string? user, ChatMessage message) =>
         !Revoked && room == roomId && user == recipientId && senderId != recipientId &&
         message.SenderId == senderId && message.File == null &&
-        AgentAttempt.Eligible(message, recipientId);
+        AgentAttempt.Eligible(message, recipientId) &&
+        AgentExecution.TryParse(message.Text, out var model, out _) && model == Engine;
 
     public void Advance(long timestamp) => cursor = Math.Max(cursor, timestamp);
 
@@ -269,20 +270,8 @@ public partial class MainWindow
             review.Click += (_, _) =>
             {
                 if (agentTrust != grant || !TrustStillValid(grant)) return;
-                string sender = PersonName(message.SenderId);
-                string title = L.Pick("Ответ Codex", "Codex reply");
-                if (result.Delivery == AgentDelivery.Sent)
-                    Dialog(title, result.Notice + " · " + sender);
-                else Dialog(title, result.Notice + "\n" +
-                        L.Pick($"Проверьте ответ. Личный черновик получит адресата «{sender}».",
-                            $"Review the reply. The draft will be addressed privately to {sender}."),
-                        L.Pick("В личный черновик", "Private draft"), async () =>
-                    {
-                        if (agentTrust == grant && TrustStillValid(grant) && CanReceiveAgentTask(message, AgentTrustSession.Engine))
-                            await UseAgentReplyAsync(message, result.Text);
-                    });
+                ReviewAgentResult(message, AgentTrustSession.Engine, result, grant);
                 AgentPreviewText(L.Pick("Задание", "Task"), request);
-                AgentPreviewText(L.Pick("Ответ", "Reply"), result.Text);
             };
             panel.Children.Add(review);
         }

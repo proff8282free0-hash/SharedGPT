@@ -12,7 +12,8 @@ internal static partial class CodexSetup
 {
     // Match the publisher as well as the app name. Ignore the current directory and PATH.
     private const string Family = "OpenAI.Codex_2p2nqsd0c76g0";
-    private const string BridgeHash = "3AAE188FA5FAF4C5F46E4766FB9710A4438270B6BDB6BE0F931874124E2BB12F";
+    private const string BridgeHash = "97D48C7E0C82537EE6A57A0D042CE22B74474E3AAAA34BA174E8C3BE87EC0438";
+    private const string LegacyBridgeHash = "3AAE188FA5FAF4C5F46E4766FB9710A4438270B6BDB6BE0F931874124E2BB12F";
     private const string PreviousBridgeHash = "5B39E49E3878EEDF6EDB9859220AE96CADABAEDB6B3C4D81662CB87508887EC2";
     private const int MoreSpace = 122;
 
@@ -52,7 +53,7 @@ internal static partial class CodexSetup
     internal static bool Verified(Stream file, bool previous = false)
     {
         string digest = Convert.ToHexString(SHA256.HashData(file));
-        return digest == BridgeHash || (previous && digest == PreviousBridgeHash);
+        return digest == BridgeHash || (previous && digest is LegacyBridgeHash or PreviousBridgeHash);
     }
 
     private const string Server = "shared-gpt-chat";

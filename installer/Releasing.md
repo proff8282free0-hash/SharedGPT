@@ -6,8 +6,8 @@
 
 1. Увеличьте версию `x.y.z` в [SharedChat.csproj](../desktop/SharedChat.csproj). Обновите `CurrentNotes` в [UpdateUi.cs](../desktop/UpdateUi.cs) на двух языках, инструкции ZIP, ссылки и описание релиза. Если модуль Codex изменился, укажите SHA-256 окончательной копии в `BridgeHash` в [Connections.cs](../desktop/Connections.cs) до сборки клиента. Проверьте перенос старого модуля с разрешённым хешем и подтверждение владельца.
 2. Соберите полный ZIP из восьми файлов и установщик той же версии в новой папке. Проверьте чистую установку, переход с прежней версии, повторную установку и удаление. Зафиксируйте SHA-256 итоговых ZIP и установщика.
-3. Соберите архив изменений [Build-Patch.py](Build-Patch.py) из окончательного ZIP 1.8.1. Для двух баз, 1.7.2 и 1.8.0, укажите по паре `--base ZIP SHA256` с полным архивом и проверенной суммой. В обеих установленных версиях выберите **Настройки → Обновления → При выходе**. Для установленных версий 1.7.0 и 1.7.1 нужен мастер 1.8.1 поверх прежней версии. Переносимую копию обновляйте полным ZIP.
-4. На изолированных копиях проверьте результат для каждой базы по восьми файлам целевого ZIP, отказ при изменённых файлах и откат при ошибке. Зафиксируйте SHA-256 архива изменений. Подпишите оба манифеста командами ниже из профиля Windows владельца. Сверьте обе подписи и выбор пакета клиентом. На тестовых копиях 1.7.2 и 1.8.0 проверьте разовое и автоматическое обновление с согласия пользователя. Закройте главное окно обычным способом и убедитесь, что приложение перезапустилось и показало изменения. Манифесты не заменяют Authenticode.
+3. Соберите архив изменений [Build-Patch.py](Build-Patch.py) из окончательного ZIP 1.8.2. Для трёх баз, 1.7.2, 1.8.0 и 1.8.1, укажите по паре `--base ZIP SHA256` с полным архивом и проверенной суммой. В каждой установленной версии выберите **Настройки → Обновления → При выходе**. Для установленных версий 1.7.0 и 1.7.1 нужен мастер 1.8.2 поверх прежней версии. Переносимую копию обновляйте полным ZIP.
+4. На изолированных копиях проверьте результат для каждой базы по восьми файлам целевого ZIP, отказ при изменённых файлах и откат при ошибке. Зафиксируйте SHA-256 архива изменений. Подпишите оба манифеста командами ниже из профиля Windows владельца. Сверьте обе подписи и выбор пакета клиентом. На тестовых копиях 1.7.2, 1.8.0 и 1.8.1 проверьте разовое и автоматическое обновление с согласия пользователя. Закройте главное окно обычным способом и убедитесь, что приложение перезапустилось и показало изменения. Манифесты не заменяют Authenticode.
 5. Сформируйте `SHA256SUMS.txt` по пяти окончательным файлам. Привяжите тег `vX.Y.Z` к проверенному коммиту. Загрузите шесть файлов в выпуск GitHub, сверьте хеши и опубликуйте стабильный выпуск как **Latest**. Проверьте загрузку с предыдущего клиента и отсутствие предложения обновиться на той же версии. Не заменяйте опубликованные файлы.
 6. Храните профиль Windows и защищённый DPAPI ключ отдельно от исходников и файлов выпуска. Оба сценария сверяют ключ с открытым ключом программы. При потере ключа потребуется ручная установка версии с новым открытым ключом.
 
@@ -15,8 +15,8 @@
 
 1. Bump `x.y.z` in [SharedChat.csproj](../desktop/SharedChat.csproj). Update both languages in `CurrentNotes` in [UpdateUi.cs](../desktop/UpdateUi.cs), the ZIP guides, download links and release notes. If the Codex module changed, set `BridgeHash` in [Connections.cs](../desktop/Connections.cs) to its final SHA-256 before building the app. Check moving an approved previous module with owner confirmation.
 2. Build the full eight-file ZIP and matching installer in a fresh directory. Test clean installation, upgrade, reinstall and removal. Record the final ZIP and installer digests.
-3. Use [Build-Patch.py](Build-Patch.py) with the final 1.8.1 ZIP. Supply each full baseline ZIP (1.7.2 and 1.8.0) with its approved digest as a separate `--base ZIP SHA256` pair. In both installed versions, select **Settings → Updates → Apply on exit**. For 1.7.0 and 1.7.1, run the 1.8.1 installer in the same folder. Use the full ZIP for portable copies.
-4. In isolated copies, compare the result for each baseline with all eight target ZIP entries. Test refusal on changed input and rollback on failure. Record the approved patch ZIP digest. Sign both manifests in the release owner’s Windows profile. Verify both signatures and package selection. In isolated installations of 1.7.2 and 1.8.0, test one-time and automatic updates with user consent. Close the main window normally and verify that the app restarts and shows the release notes. Windows Authenticode signing is separate.
+3. Use [Build-Patch.py](Build-Patch.py) with the final 1.8.2 ZIP. Supply each full baseline ZIP (1.7.2, 1.8.0 and 1.8.1) with its approved digest as a separate `--base ZIP SHA256` pair. In each installed version, select **Settings → Updates → Apply on exit**. For 1.7.0 and 1.7.1, run the 1.8.2 installer in the same folder. Use the full ZIP for portable copies.
+4. In isolated copies, compare the result for each baseline with all eight target ZIP entries. Test refusal on changed input and rollback on failure. Record the approved patch ZIP digest. Sign both manifests in the release owner’s Windows profile. Verify both signatures and package selection. In isolated installations of 1.7.2, 1.8.0 and 1.8.1, test one-time and automatic updates with user consent. Close the main window normally and verify that the app restarts and shows the release notes. Windows Authenticode signing is separate.
 5. Generate `SHA256SUMS.txt` from the five final assets. Tag the reviewed commit `vX.Y.Z`. Attach all six files to the GitHub release. Compare uploaded hashes and publish a stable release as **Latest**. Verify that an older client can download it and that the current version ignores it. Keep published files unchanged.
 6. Keep the Windows profile and DPAPI-protected signing key outside the repository and release assets. Both scripts check the key against the client’s public key. If the signing key is lost, users must install a new version manually to trust a replacement key.
 
@@ -28,10 +28,11 @@ Run from the repository root. Replace the example paths and use independently ve
 
 ```powershell
 python ./installer/Build-Patch.py `
-  --version 1.8.1 `
-  --target 'C:\Release\SharedGPT-Windows-x64.zip' '<approved 1.8.1 ZIP SHA-256>' `
+  --version 1.8.2 `
+  --target 'C:\Release\SharedGPT-Windows-x64.zip' '<approved 1.8.2 ZIP SHA-256>' `
   --base 'C:\Old\1.7.2\SharedGPT-Windows-x64.zip' '<approved 1.7.2 ZIP SHA-256>' `
   --base 'C:\Old\1.8.0\SharedGPT-Windows-x64.zip' '<approved 1.8.0 ZIP SHA-256>' `
+  --base 'C:\Old\1.8.1\SharedGPT-Windows-x64.zip' '<approved 1.8.1 ZIP SHA-256>' `
   --out-dir 'C:\Release'
 ```
 
@@ -39,7 +40,7 @@ python ./installer/Build-Patch.py `
 
 ```powershell
 ./installer/New-ReleaseManifest.ps1 `
-  -Installer 'C:\Release\SharedGPT-Setup-1.8.1-x64.exe' `
+  -Installer 'C:\Release\SharedGPT-Setup-1.8.2-x64.exe' `
   -ExpectedSha256 '<approved installer SHA-256>' `
   -NotesRu (Get-Content 'C:\Notes\ru.txt' -Raw -Encoding utf8).Trim() `
   -NotesEn (Get-Content 'C:\Notes\en.txt' -Raw -Encoding utf8).Trim()

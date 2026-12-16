@@ -13,6 +13,12 @@ internal static partial class ClassicWindows
         sameDocument && sameDialog && foreground && !string.IsNullOrWhiteSpace(draft) && draft==submitted &&
         now.Length==before.Length+1 && now.Take(before.Length).SequenceEqual(before) &&
         now.All(s=>!string.IsNullOrEmpty(s)) && now.Distinct(StringComparer.Ordinal).Count()==now.Length;
+    // With an existing conversation the previous UI turn IDs and the exact page
+    // are stable anchors even if the answer completed before the next scan.
+    // The full turn list and the submitted text are checked below before delivery.
+    internal static bool AnchoredTask(Request prior, string page) =>
+        prior.Before.Length > 0 && prior.Page == page && page.StartsWith("/c/", StringComparison.Ordinal);
+
     private static bool Generating(Element region) =>
         region.FindFirst(UIA.TreeScope.Descendants,new UIA.AndCondition(TypeOf(UIA.ControlType.Button),
             new UIA.OrCondition(new UIA.PropertyCondition(Element.NameProperty,"Остановить"),
@@ -48,7 +54,12 @@ internal static partial class ClassicWindows
             if (r.Document!=Key(doc) || !SamePage(r.Page,page,r.Before.Length)) return null;
             if (ids.Length==r.Before.Length+1 && region!=null)
             {
-                if (!Generating(region)) return null;
+                // A fast response may complete between polls. Without a trusted anchor, fail closed.
+                bool live = Generating(region);
+                if (pending.Command.Kind == CommandKind.Task && !live && !AnchoredTask(r, page))
+                    throw new ChatError(L.Pick("Не удалось подтвердить новый запрос Classic. Задание не отправлено. Откройте «Задания ИИ» в беседе.",
+                        "Could not verify the new Classic request. No task sent. Open AI tasks in the chat."));
+                if (!live && pending.Command.Kind != CommandKind.Task) return null;
                 string submitted=Submitted(doc,region,ids[^1]);
                 if (!MatchesNewTurn(r.Prompt,submitted,r.Before,ids,true,true,GetForegroundWindow()==window)) return null;
                 return pending with {Turn=ids[^1]};
@@ -103,14 +114,15 @@ public partial class MainWindow
         ClearIntent();
         classicJob?.Cancel();
     }
-    private string CommandHint => L.Pick("В Classic напишите «Отправь Ивану этот файл». Команда после Enter отправит файл лично.",
-        "Type “Send this file to John” in Classic. Press Enter to send it privately.");
+    private string CommandHint => L.Pick(
+        "В Classic напишите «Отправь Ивану этот файл» или «Отправь Ивану задание Codex: Составь план». Вместо Codex можно указать Classic. Проверьте адресата до Enter.",
+        "In Classic, type “Send this file to John” or “Send John a Codex task: Make a plan”. You can use Classic instead of Codex. Check the recipient before pressing Enter.");
 
     private async Task ObserveClassic()
     {
         if (scanning) return;
         if (!commandMode || classicJob!=null || classicPanel==null || classicHint==null || account==null || closed ||
-            current?.IsVault!=false || members.Length<2 || working || Shade.IsVisible ||
+            current?.IsVault!=false || members.Length<2 || working || Shade.IsVisible || TutorialOpen ||
             ClassicWindows.GetForegroundWindow()!=classicWindow)
         {
             if (pendingCommand!=null)
@@ -131,12 +143,19 @@ public partial class MainWindow
         {
             var next=await Task.Run(()=>ClassicWindows.Scan(window,prior,local!=null));
             if (epoch!=classicEpoch || classicJob!=null || classicPanel==null || window!=classicWindow ||
-                current?.IsVault!=false || account==null || working || closed || Shade.IsVisible || local!=classicAttachment ||
+                current?.IsVault!=false || account==null || working || closed || Shade.IsVisible || TutorialOpen || local!=classicAttachment ||
                 ClassicWindows.GetForegroundWindow()!=window)
             { ClearIntent(); return; }
             if (next==null)
             {
-                if (prior!=null) { ClearIntent(); hint.Text=CommandHint; }
+                if (prior!=null)
+                {
+                    ClearIntent();
+                    hint.Text = prior.Command.Kind == CommandKind.Task
+                        ? L.Pick("Команда изменилась или новое задание не подтверждено. Ничего не отправлено.",
+                            "The command changed or a new turn could not be confirmed. Nothing was sent.")
+                        : CommandHint;
+                }
                 return;
             }
             if (next.Turn==null)
@@ -154,6 +173,8 @@ public partial class MainWindow
                             "No file card in the last response. Choose a file on the panel."));
                     pendingCommand=next;
                     pendingUntil=Environment.TickCount64+120000;
+                    if(next.Command.Kind==CommandKind.Task)
+                        name=L.Pick($"Задание · {next.Command.Model} · только текст", $"Task · {next.Command.Model} · text only");
                     hint.Text=L.Pick("После Enter лично · ","On Enter, send privately to ")+Display(pendingPerson)+(name==null?"":"\n"+Short(name,65));
                 }
                 return;
@@ -189,6 +210,9 @@ public partial class MainWindow
         {
             ct.ThrowIfCancellationRequested();
             var history=await client.Read(room,ct:ct);
+            if (cmd.Kind==CommandKind.Task && history.Settings?.Permissions is not { Direct: true, Ai: true })
+                throw new ChatError(L.Pick("Проверьте права на личные сообщения и задания ИИ.",
+                    "Check your permission to send private messages and AI tasks."));
             if (cmd.Resolve(history.Members,senderId)!=target || !await Task.Run(()=>ClassicWindows.StillCurrent(window,intent),ct))
                 throw new ChatError(L.Pick("Изменился получатель или диалог. Отправка отменена.","Recipient or conversation changed. Cancelled."));
             ct.ThrowIfCancellationRequested();
@@ -204,6 +228,10 @@ public partial class MainWindow
             Attachment? remote=null;
             switch(cmd.Kind)
             {
+                case CommandKind.Task:
+                    // This command is text-only. A file selected on the panel is never implicitly shared.
+                    text=cmd.TaskText();
+                    break;
                 case CommandKind.Message:
                     text=cmd.Payload;
                     break;
@@ -227,11 +255,13 @@ public partial class MainWindow
                     break;
                 case CommandKind.LastAnswer:
                     text=intent.Previous.Text ?? throw new ChatError(L.Pick("Нет готового ответа.","No completed answer."));
+                    ClassicCommand.CheckAnswer(text);
                     break;
                 case CommandKind.NextAnswer:
                 case CommandKind.NextAnswerFile:
                     hint.Text=L.Pick("Жду ответа для ","Waiting for the answer for ")+who;
                     text=await ClassicWindows.Wait(window,intent.Request,ct);
+                    ClassicCommand.CheckAnswer(text);
                     if(cmd.Kind==CommandKind.NextAnswerFile)
                     {
                         temp=new();
@@ -244,7 +274,7 @@ public partial class MainWindow
                     break;
                 default: return;
             }
-            if (text.Length>12000 || text.Contains('\0')) throw new ChatError(L.Pick("Предел текста — 12 000 знаков.","Text is limited to 12,000 characters."));
+            if (text.Length>AgentExecution.TextLimit || text.Contains('\0')) throw new ChatError(L.Pick("Предел текста — 12 000 знаков.","Text is limited to 12,000 characters."));
             await Validate();
             job.CancelAfter(Timeout.InfiniteTimeSpan);
             var id=Guid.NewGuid();
@@ -258,6 +288,7 @@ public partial class MainWindow
                 ? await client.SendFromClassic(room,target.Id,text,file,id,((IProgress<TransferStep>)progress).Report,ct)
                 : await client.ForwardClassic(room,target.Id,remote,id,ct);
             if (sent.SenderId!=senderId || sent.RecipientId!=target.Id || sent.Source!="ai" || string.IsNullOrEmpty(sent.Id) ||
+                cmd.Kind==CommandKind.Task && (sent.Text!=text || sent.File!=null) ||
                 file!=null && (sent.File?.Name!=file.Name || sent.File.Size!=file.Size))
                 throw new ChatError(L.Pick("Нет подтверждения доставки. Проверьте историю.","No delivery receipt. Check chat history."));
             sending=false;

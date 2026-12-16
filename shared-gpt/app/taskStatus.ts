@@ -1,4 +1,5 @@
 import type { ChatMessage } from "./MessageEditor";
+import { personalTask } from "../lib/taskMarker.ts";
 
 const states = ["delivered", "accepted", "running", "completed", "failed", "replied"] as const;
 export type TaskState = "sent" | typeof states[number];
@@ -8,16 +9,15 @@ export function knownState(value: unknown): value is typeof states[number] {
   return states.some(state => value === state);
 }
 
-export function personalCodex(message: ChatMessage) {
-  return !!message.recipientId && message.recipientId !== message.senderId && message.revision === 0 &&
-    /^\[SharedGPT:Codex\]\r?\n/i.test(message.text) && !!message.text.slice(message.text.indexOf("\n") + 1).trim();
+export function messageTask(message: ChatMessage) {
+  return personalTask(message.senderId, message.recipientId, message.revision, message.text);
 }
 
 // Task states belong to the exact page returned by history. Keep server
 // messages unchanged, including their revision and the edit/delete cursor.
 export function withTaskStates(messages: ChatMessage[], states: Record<string, string>): TimelineMessage[] {
   return messages.map(message => {
-    if (!personalCodex(message)) return message;
+    if (!messageTask(message)) return message;
     if (!Object.hasOwn(states, message.id)) return { ...message, taskState: "sent" };
     const state = states[message.id];
     return knownState(state) ? { ...message, taskState: state } : message;
@@ -73,7 +73,8 @@ export function watchPresentation(body: HTMLElement, confirm: (signal: AbortSign
   };
 }
 
-const waiting = ["sent", "delivered", "accepted", "running"];
+const inProgress = ["sent", "delivered", "accepted", "running"];
+const waiting = [...inProgress, "failed", "completed"];
 const pageSize = 50;
 
 // Use the message following the newest visible old task as the exclusive
@@ -91,7 +92,7 @@ export function olderTaskPage(rows: TimelineMessage[], timeline: HTMLElement, vi
   let end = limit;
   for (let i = limit - 1; i >= 0; i--) {
     const row = rows[i], label = labels.get(row.id);
-    if (!label || !personalCodex(row) || !row.taskState ||
+    if (!label || !messageTask(row) || !row.taskState ||
         (row.senderId !== viewer && row.recipientId !== viewer) || !onScreen(label)) continue;
     if (!visible.size) end = i + 1;
     visible.set(row.id, { row, label, state: label.dataset.state! });
@@ -104,7 +105,10 @@ export function olderTaskPage(rows: TimelineMessage[], timeline: HTMLElement, vi
       for (const [id, { row, label, state }] of visible) {
         const next = states[id];
         if (!knownState(next) || next === state || label.dataset.state !== state || !onScreen(label)) continue;
-        if (waiting.includes(next) && waiting.indexOf(next) <= waiting.indexOf(state)) continue;
+        // A retry can leave failed; a reviewed reply can leave completed.
+        if (state === "completed" && next !== "replied") continue;
+        if (state === "failed" && next === "delivered") continue;
+        if (inProgress.includes(next) && inProgress.indexOf(next) <= inProgress.indexOf(state)) continue;
         updates.set(row, next);
       }
       return updates;

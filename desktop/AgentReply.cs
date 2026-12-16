@@ -1,7 +1,7 @@
 namespace SharedChat;
 
 internal enum AgentDelivery { Local, Sent, Held, Unconfirmed, StatusUnknown }
-internal sealed record AgentResult(string Text, AgentDelivery Delivery = AgentDelivery.Local)
+internal sealed record AgentResult(string Text, AgentDelivery Delivery = AgentDelivery.Local, Guid? ReviewAttempt = null)
 {
     public string Notice => Delivery switch
     {
@@ -27,7 +27,10 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
         !string.IsNullOrWhiteSpace(message.Id) && !string.IsNullOrWhiteSpace(message.SenderId) &&
         TaskReceipt.IsTask(message, user);
 
-    private static bool ValidReply(string text)
+    internal static string FormatReply(string engine, string answer) =>
+        L.Pick($"Ответ {engine}\n", $"{engine} reply\n") + answer;
+
+    internal static bool ValidReply(string text)
     {
         if (text.Length > AgentExecution.TextLimit || text.Contains('\0') || MessageActions.Protected(text)) return false;
         for (int i = 0; i < text.Length; i++)
@@ -39,7 +42,7 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
         return true;
     }
 
-    public async Task<AgentResult> RunAsync(Func<bool> current, Func<CancellationToken, Task<string>> analyze,
+    public async Task<AgentResult> RunAsync(Func<bool> current, Func<Func<Task>, CancellationToken, Task<string>> analyze,
         Func<string, Guid, CancellationToken, Task<string>> status,
         Func<Guid, string, CancellationToken, Task<ChatMessage>> reply, CancellationToken ct)
     {
@@ -65,7 +68,7 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
             }
         }
 
-        if (!Eligible(message, user) || Interlocked.Exchange(ref started, 1) != 0)
+        if (!Eligible(message, user) || !AgentExecution.TryParse(message.Text, out var engine, out _) || Interlocked.Exchange(ref started, 1) != 0)
             throw new ChatError(L.Pick("Задание недоступно.", "Task unavailable."));
         bool accepted = false;
         string result;
@@ -76,13 +79,21 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
             accepted = true;
             LocalReports.Event("task.accepted");
             EnsureCurrent();
-            await RecordAsync("running", ct);
-            LocalReports.Event("task.running");
+            bool running = false;
+            async Task Started()
+            {
+                EnsureCurrent();
+                if (running) throw TaskReceipt.Conflict();
+                await RecordAsync("running", ct);
+                LocalReports.Event("task.running");
+                EnsureCurrent();
+                running = true;
+            }
+            result = await analyze(Started, ct);
             EnsureCurrent();
-            result = await analyze(ct);
-            EnsureCurrent();
+            if (!running) throw TaskReceipt.Conflict();
             if (string.IsNullOrWhiteSpace(result))
-                throw new ChatError(L.Pick("Codex не вернул ответ.", "Codex returned an empty reply."));
+                throw new ChatError(L.Pick($"{engine} не вернул ответ.", $"{engine} returned an empty reply."));
             LocalReports.Event("task.completed");
         }
         catch (Exception ex)
@@ -102,7 +113,7 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
         AgentDelivery delivery = AgentDelivery.Local;
         if (autoReply)
         {
-            string text = L.Pick("Ответ Codex\n", "Codex reply\n") + result;
+            string text = FormatReply(engine, result);
             if (ValidReply(text))
             {
                 EnsureCurrent();
@@ -111,7 +122,7 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
                     var sent = await reply(id, text, ct);
                     EnsureCurrent();
                     if (sent.SenderId != user || sent.RecipientId != message.SenderId || sent.Source != "ai" ||
-                        sent.Text != text || sent.File != null || string.IsNullOrWhiteSpace(sent.Id))
+                        sent.Text != text || sent.File != null || sent.TaskReplyTo != message.Id || string.IsNullOrWhiteSpace(sent.Id))
                         throw new ChatError(L.Pick("Ответ не подтверждён.", "Reply not confirmed."));
                     LocalReports.Event("reply.sent");
                     return new AgentResult(result, AgentDelivery.Sent);
@@ -133,10 +144,12 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
         {
             // If taskReply committed, completed is rejected. Keep the warning
             // until the user can check history, and keep the result for review.
-            if (delivery == AgentDelivery.Local) delivery = AgentDelivery.StatusUnknown;
+            if (delivery is AgentDelivery.Local or AgentDelivery.Held) delivery = AgentDelivery.StatusUnknown;
         }
         EnsureCurrent();
-        return new AgentResult(result, delivery);
+        // A reviewed reply can only commit against this exact completed attempt. Never
+        // fall back to a normal chat message if the outcome of an automatic send is unknown.
+        return new AgentResult(result, delivery, delivery is AgentDelivery.Local or AgentDelivery.Held ? id : null);
     }
 }
 
@@ -160,8 +173,8 @@ internal static class AgentReplyChecks
         var task = new ChatMessage("id", "sender", "me", "[SharedGPT:Codex]\r\nSynthetic", 101, null, "chat");
         foreach (var outside in new[] { task with { Revision = 1 }, task with { RecipientId = null },
             task with { RecipientId = "other" }, task with { SenderId = "me" },
-            task with { Text = "[SharedGPT:Classic]\nText" }, task with { Text = ComputerHelp.Marker + "\nText" } })
-            Check(!AgentAttempt.Eligible(outside, "me"), "private incoming Codex only");
+            task with { TaskReplyTo = "prior" }, task with { Text = ComputerHelp.Marker + "\nText" } })
+            Check(!AgentAttempt.Eligible(outside, "me"), "private incoming task only");
 
         foreach (string scenario in new[] { "local", "send", "refused", "failed", "cancel", "switched", "unsafe",
             "oversize", "timeout", "wrong-peer", "status-error", "trusted", "trusted-local", "revoke",
@@ -183,8 +196,9 @@ internal static class AgentReplyChecks
                 "empty" => " ",
                 _ => "Synthetic reply"
             };
-            async Task<string> Analyze(CancellationToken ct)
+            async Task<string> Analyze(Func<Task> started, CancellationToken ct)
             {
+                await started();
                 events.Add("analyze");
                 await Task.Yield();
                 if (scenario == "cancel") stop.Cancel();
@@ -213,7 +227,7 @@ internal static class AgentReplyChecks
                 if (scenario is "timeout" or "trusted-timeout") throw new TaskCanceledException("Synthetic network timeout");
                 if (scenario == "no-access") throw new ChatError("Synthetic access failure", roomUnavailable: true);
                 return Task.FromResult(new ChatMessage("reply", "me", scenario == "wrong-peer" ? "other" : "sender",
-                    text, 102, null, "ai"));
+                    text, 102, null, "ai", TaskReplyTo: task.Id));
             }
             Task<AgentResult> Run() => attempt.RunAsync(() => current, Analyze, Status, Reply, stop.Token);
             if (scenario is "refused" or "failed" or "cancel" or "switched" or "revoke" or "running-refused" or "empty" or "no-access")

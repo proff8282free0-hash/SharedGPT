@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, CircleCheck, CircleAlert, ClipboardCheck, Clock, Reply } from "lucide-react";
 import { useLanguage } from "./Language";
 import { knownState, watchPresentation, type TaskState } from "./taskStatus";
+import type { TaskEngine } from "../lib/taskMarker";
 
 type Props = {
   viewer: string;
   roomId: string;
   messageId: string;
+  model: TaskEngine;
   body: string;
   state?: TaskState;
   confirm: boolean;
@@ -16,7 +18,7 @@ type Props = {
   expire: () => void;
 };
 
-export function TaskProgress({ viewer, roomId, messageId, body, state, confirm, delivered, expire }: Props) {
+export function TaskProgress({ viewer, roomId, messageId, model, body, state, confirm, delivered, expire }: Props) {
   const { t } = useLanguage();
   const content = useRef<HTMLDivElement>(null);
   const [receipt, setReceipt] = useState<TaskState>();
@@ -49,7 +51,8 @@ export function TaskProgress({ viewer, roomId, messageId, body, state, confirm, 
   }[current];
   return <>
     <div ref={content} className="body">{body}</div>
-    <div className="task-progress" data-stage={current} role="status" aria-label={t("Статус задания Codex")}>
+    <div className="task-progress" data-stage={current} role="status"
+      aria-label={model === "Classic" ? t("Статус задания Classic") : t("Статус задания Codex")}>
       <span data-task-id={messageId} data-state={current}><Icon aria-hidden="true"/>{labels[current]}</span>
       {current === "delivered" && <small>{t("Задание получено приложением адресата. Прочтение не подтверждено.")}</small>}
       {current === "completed" && <small>{t("Ответ остался на компьютере получателя.")}</small>}

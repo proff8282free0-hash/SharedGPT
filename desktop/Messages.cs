@@ -96,6 +96,8 @@ public partial class MainWindow
         else if (showJump) ToBottom.Visibility = Visibility.Visible;
     }
 
+    private static string ShortTaskId(string id) => "#" + id[..Math.Min(8, id.Length)];
+
     private void AppendBubble(ChatMessage message, DateTime time)
     {
         bool mine = message.SenderId == me.Id;
@@ -113,6 +115,21 @@ public partial class MainWindow
             Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Color("Accent")
         });
         body.Children.Add(header);
+        if (message.TaskReplyTo is string taskId && message.RecipientId != null && message.Source == "ai")
+        {
+            var original = messages.FirstOrDefault(m => m.Id == taskId && m.SenderId == message.RecipientId &&
+                m.RecipientId == message.SenderId && TaskReceipt.IsTask(m, me.Id));
+            var summary = original != null && AgentExecution.TryParse(original.Text, out _, out var question)
+                ? " · " + Short(question.Replace('\r', ' ').Replace('\n', ' '), 68) : "";
+            body.Children.Add(new TextBlock
+            {
+                Text = L.Pick("↩ К заданию ", "↩ In reply to task ") + ShortTaskId(taskId) + summary,
+                Style = Look("Small"), Foreground = Color("Accent"), ToolTip = taskId
+            });
+        }
+        else if (TaskReceipt.IsTask(message, me.Id))
+            body.Children.Add(new TextBlock { Text = L.Pick("Задание ", "Task ") + ShortTaskId(message.Id),
+                Style = Look("Small"), ToolTip = message.Id });
         if (!string.IsNullOrEmpty(message.Text))
         {
             var text = new TextBox

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, bucket, database } from "./storage";
+import { personalTask } from "./taskMarker";
 import {
   authorizeDelivery, changed, controlRoom, readRoom, reapRoomFiles, settingsFor,
   type RoomAccess,
@@ -13,7 +14,7 @@ type Input = Record<string, unknown>;
 export type Source = "chat" | "ai";
 export type MessageRow = {
   id: string; sender_id: string; recipient_id: string | null;
-  text: string; created_at: number; source: Source; signature: string;
+  text: string; created_at: number; source: Source; signature: string; request_id: string;
   file_id: string | null; file_name: string | null; file_size: number | null;
   revision: number; edited_at: number | null; deleted_at: number | null;
 };
@@ -26,6 +27,9 @@ const noAccess = "Нет доступа к этому чату.";
 const signedOut = "Войдите в аккаунт, чтобы продолжить.";
 const tokenPattern = /^[0-9a-f]{64}$/;
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+// Keep the original internal namespace for both engines. Only the server
+// creates these keys; external sends and multipart uploads require bare UUIDs.
+const replyKey = "codex:";
 
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
@@ -141,9 +145,12 @@ export function encode(bytes: Uint8Array) {
 export function message(row: MessageRow) {
   // A retry of the original request or multipart completion must not return a deleted message.
   if (row.deleted_at != null) throw new ApiError(409, "Сообщение недоступно.");
+  const taskId = row.source === "ai" && row.recipient_id && row.sender_id !== row.recipient_id &&
+    row.request_id?.startsWith(replyKey) ? row.request_id.slice(replyKey.length) : "";
   return {
     id: row.id, senderId: row.sender_id, recipientId: row.recipient_id, text: row.text,
     createdAt: row.created_at, source: row.source,
+    ...(uuidPattern.test(taskId) ? { taskReplyTo: taskId } : {}),
     revision: row.revision, editedAt: row.edited_at,
     file: row.file_id ? { id: row.file_id, name: row.file_name, size: row.file_size } : null,
   };
@@ -181,9 +188,8 @@ export async function requireMember(roomId: string, userId: string) {
   if (!member) throw new ApiError(403, noAccess);
 }
 
-function isCodexTask(row: MessageRow) {
-  return row.recipient_id !== null && row.sender_id !== row.recipient_id && row.revision === 0 &&
-    /^\[SharedGPT:Codex\]\r?\n/i.test(row.text) && !!row.text.slice(row.text.indexOf("\n") + 1).trim();
+function taskEngine(row: MessageRow) {
+  return personalTask(row.sender_id, row.recipient_id, row.revision, row.text)?.model;
 }
 
 async function history(me: Person, room: RoomAccess, input: Input) {
@@ -217,7 +223,7 @@ async function history(me: Person, room: RoomAccess, input: Input) {
   const taskStates: Record<string, string> = {};
   const messages = visiblePage.map(row => {
     const data = message(row);
-    if (room.vault || !isCodexTask(row)) return data;
+    if (room.vault || !taskEngine(row)) return data;
     if (row.task_status) taskStates[row.id] = row.task_status;
     return { ...data, taskStatus: row.task_status ?? "sent" };
   });
@@ -292,7 +298,8 @@ const taskChange = z.union([
   z.strictObject({ action: z.literal("taskStatus"), ...messageTarget, status: z.literal("delivered") }),
   z.strictObject({ action: z.literal("taskStatus"), ...messageTarget, attemptId,
     status: z.enum(["accepted", "running", "completed", "failed"]) }),
-  z.strictObject({ action: z.literal("taskReply"), ...messageTarget, attemptId, text: z.string() }),
+  z.strictObject({ action: z.literal("taskReply"), ...messageTarget, attemptId, text: z.string(),
+    reviewed: z.literal(true).optional() }),
 ]);
 const takeoverDelay = 5 * 60_000;
 
@@ -307,7 +314,8 @@ export async function changeTask(me: Person, input: unknown) {
     "SELECT * FROM messages WHERE id=? AND room_id=? AND recipient_id=? AND sender_id<>recipient_id " +
     "AND revision=0 AND deleted_at IS NULL"
   ).bind(messageId, room.id, me.id).first<MessageRow>();
-  if (room.vault || !task || !isCodexTask(task))
+  const engine = task && taskEngine(task);
+  if (room.vault || !task || !engine)
     throw new ApiError(404, "Сообщение недоступно.");
 
   const author = await readRoom(room.id, task.sender_id);
@@ -354,24 +362,28 @@ export async function changeTask(me: Person, input: unknown) {
     return { status: state.status };
   }
 
-  const prefix = /^(?:Ответ Codex|Codex reply)\n/.exec(data.text);
-  if (!prefix || !data.text.slice(prefix[0].length).trim() || data.text.length > 12_000 ||
+  const prefix = ["Ответ " + engine + "\n", engine + " reply\n"].find(p => data.text.startsWith(p));
+  if (!prefix || !data.text.slice(prefix.length).trim() || data.text.length > 12_000 ||
       /[\x00\ud800-\udfff]/u.test(data.text) || /\[SharedGPT:/i.test(data.text))
     throw new ApiError(400, "Некорректный запрос.");
 
   // Ordinary sends require a UUID. This server-only request key reserves one
   // reply per task across *all* attempts, including a retry after a lost response.
-  const requestId = "codex:" + messageId;
-  const signature = await hash(JSON.stringify([data.attemptId, data.text]));
+  const requestId = replyKey + messageId;
+  const requiredStatus = data.reviewed ? "completed" : "running";
+  // Preserve legacy signatures, but never treat a manual confirmation and
+  // an automatic send as retries of one another, even for identical text.
+  const signature = await hash(JSON.stringify(data.reviewed
+    ? [data.attemptId, data.text, "reviewed"] : [data.attemptId, data.text]));
   const replyId = crypto.randomUUID();
   const [, , result] = await db.batch<MessageRow>([
     db.prepare("INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature) " +
       "SELECT ?,m.room_id,m.recipient_id,m.sender_id,?,?,'ai',?,?" + current +
-      " AND a.attempt_id=? AND a.status='running' ON CONFLICT(sender_id,request_id) DO NOTHING")
-      .bind(replyId, data.text, now, requestId, signature, ...args, data.attemptId),
+      " AND a.attempt_id=? AND a.status=? ON CONFLICT(sender_id,request_id) DO NOTHING")
+      .bind(replyId, data.text, now, requestId, signature, ...args, data.attemptId, requiredStatus),
     db.prepare("UPDATE task_attempts SET status='replied',updated_at=? WHERE message_id=? AND attempt_id=? " +
-      "AND status='running' AND EXISTS (SELECT 1 FROM messages WHERE id=? AND request_id=?)")
-      .bind(now, messageId, data.attemptId, replyId, requestId),
+      "AND status=? AND EXISTS (SELECT 1 FROM messages WHERE id=? AND request_id=?)")
+      .bind(now, messageId, data.attemptId, requiredStatus, replyId, requestId),
     db.prepare("SELECT * FROM messages WHERE sender_id=? AND request_id=? AND signature=? AND revision=0 " +
       "AND deleted_at IS NULL AND EXISTS (SELECT 1" + current + " AND a.attempt_id=? AND a.status='replied')")
       .bind(me.id, requestId, signature, ...args, data.attemptId),

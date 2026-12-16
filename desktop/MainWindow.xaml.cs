@@ -286,7 +286,7 @@ public partial class MainWindow : Window
     }
 
     // One foreground operation at a time. Cancel any in-flight refresh before switching rooms or accounts.
-    private async Task Run(Func<Task> action, bool focusDraft = false)
+    private async Task Run(Func<Task> action, bool focusDraft = false, string failureCode = "app.error")
     {
         if (working || closed || TutorialOpen) return;
         activePoll?.Cancel();
@@ -304,7 +304,7 @@ public partial class MainWindow : Window
         {
             if (ex is HttpRequestException or TaskCanceledException or JsonException)
                 LocalReports.Event("app.request-failed");
-            else LocalReports.Event("app.error");
+            else LocalReports.Failure(failureCode, ex);
             ShowNotice(ex switch
             {
                 HttpRequestException or TaskCanceledException => L.Pick("Нет связи с сервером. Проверьте подключение и повторите попытку.",
@@ -313,6 +313,15 @@ public partial class MainWindow : Window
                 IOException or UnauthorizedAccessException or CryptographicException => L.Pick("Нет доступа к файлу. Проверьте путь и права.",
                     "Cannot access the file. Check its location and permissions."),
                 COMException => L.Pick("Буфер обмена недоступен. Попробуйте ещё раз.", "Clipboard unavailable. Try again."),
+                _ when failureCode == "task.review-error" => L.Pick(
+                    "Не удалось открыть задание. Обновите беседу. Если это повторится, сохраните отчёт в настройках.",
+                    "Could not open this task. Refresh the chat. If this happens again, save a report in Settings."),
+                _ when failureCode == "task.execute-error" => L.Pick(
+                    "Сбой при обработке задания. Проверьте его статус и сохраните отчёт в настройках.",
+                    "Task processing failed. Check its status and save a report in Settings."),
+                _ when failureCode == "task.reply-error" => L.Pick(
+                    "Проверьте статус ответа в беседе, затем сохраните отчёт в настройках.",
+                    "Check the reply status in the chat and save a report in Settings."),
                 _ => L.Pick("Не удалось выполнить действие. Повторите попытку.", "Could not complete the action. Try again.")
             });
         }

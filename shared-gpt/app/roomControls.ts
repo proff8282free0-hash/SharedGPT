@@ -1,3 +1,5 @@
+import { splitTaskMarker } from "../lib/taskMarker.ts";
+
 export const themes = ["default", "ocean", "forest", "sunset", "lavender"] as const;
 export const rights = ["post", "direct", "files", "ai", "invite"] as const;
 export type Right = typeof rights[number];
@@ -54,12 +56,12 @@ export const helpFormat = "Для заявки на помощь укажите 
 export function taskHeader(model: string) {
   return model ? "[SharedGPT:" + model + "]\n" : "";
 }
-export function splitTask(text: string) {
+export function splitHelp(text: string) {
   const help = /^\[SharedGPT:Help\]\r?\n/.exec(text);
-  if (help) return { model: "Help", body: text.slice(help[0].length) };
-  const prefix = /^\s*\[SharedGPT:(Codex|Classic)\]\r?\n/i.exec(text);
-  const model = taskModels.find(name => name.toLowerCase() === prefix?.[1].toLowerCase()) ?? "";
-  return { model, body: text.slice(prefix?.[0].length ?? 0) };
+  return help ? { model: "Help" as const, body: text.slice(help[0].length) } : null;
+}
+export function splitTask(text: string) {
+  return splitHelp(text) ?? splitTaskMarker(text) ?? { model: "", body: text };
 }
 
 const taskFileHint = "Для задания подойдёт текстовый файл TXT, MD, JSON или CSV в UTF-8 до 32 КиБ.";

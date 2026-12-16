@@ -23,8 +23,8 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• В «Заданиях ИИ» нажмите «Обучение». Стрелки покажут, как принимать задания и как подготовить личное задание другому участнику.\n• Кнопки Codex и Classic показывают, кто подключён. «Создать черновик» оставит задание у вас до отправки.\n• Голосовые сообщения можно записывать до 5 минут. На отметке 05:00 запись остановится сама.",
-        "• Open AI tasks and select Tutorial. Arrows show how to receive tasks and prepare a private task for another member.\n• The Codex and Classic buttons show which assistants are connected. Create draft lets you review the task before sending it.\n• Record voice messages up to 5 minutes long. Recording stops automatically at 05:00.");
+        "• Отправляйте личные задания в Codex и Classic другого участника. Следите за статусом прямо в чате.\n• Ответ можно проверить и изменить или разрешить его автоматическую отправку автору. Для Classic вставьте запрос в пустой диалог и нажмите Enter.\n• Перетащите файл в беседу. Он останется в черновике до отправки.\n• В отчётах теперь видно, на каком этапе произошла ошибка.",
+        "• Send private tasks to another member’s Codex or Classic and follow their status in the chat.\n• Review and edit the reply or allow it to go back to the sender automatically. For Classic, paste the request into an empty chat and press Enter.\n• Drop a file into a chat to attach it to your draft. Send when ready.\n• Reports now show which step failed.");
 
     private static bool installedNotesShown;
 

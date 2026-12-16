@@ -10,6 +10,7 @@ namespace SharedChat;
 public partial class MainWindow
 {
     private Func<Task>? confirmAction;
+    private string confirmError = "app.error";
     private Func<Task>? alternateAction;
 
     private void Dialog(string title, string info, string? action = null, Func<Task>? submit = null, int maxLength = 0,
@@ -41,6 +42,7 @@ public partial class MainWindow
         Alternate.Content = alternate ?? L.Pick("Отмена", "Cancel");
         Alternate.Visibility = Vis(action != null);
         confirmAction = submit;
+        confirmError = "app.error";
         alternateAction = secondary;
         Shade.Visibility = Visibility.Visible;
         SetEnabled();
@@ -72,7 +74,7 @@ public partial class MainWindow
     private void CloseDialog(object sender, RoutedEventArgs e) => Dismiss();
     private async void OnConfirm(object sender, RoutedEventArgs e)
     {
-        if (confirmAction != null) await Run(confirmAction, true);
+        if (confirmAction != null) await Run(confirmAction, true, confirmError);
     }
     private async void OnAlternate(object sender, RoutedEventArgs e)
     {

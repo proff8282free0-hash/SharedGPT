@@ -9,11 +9,11 @@
 Invite your team to a room with a code. Share text, voice messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SharedGPT-Setup-1.8.1-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.1">What’s new in 1.8.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.2/SharedGPT-Setup-1.8.2-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.2">What’s new in 1.8.2</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.2/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.2/SHA256SUMS.txt">SHA-256</a>
 </p>
 
-Already on **1.7.2 or 1.8.0**? Choose **Settings → Updates → Apply on exit** in the installed app. For **1.7.0 or 1.7.1**, run the 1.8.1 installer once in the same folder.
+Already on **1.7.2, 1.8.0 or 1.8.1**? Choose **Settings → Updates → Apply on exit** in the installed app. For **1.7.0 or 1.7.1**, run the 1.8.2 installer once in the same folder.
 
 <p align="center">
   <picture>
@@ -24,7 +24,7 @@ Already on **1.7.2 or 1.8.0**? Choose **Settings → Updates → Apply on exit**
 
 ## Start your first chat
 
-1. **Install for your Windows account.** Run `SharedGPT-Setup-1.8.1-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.8.2-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
@@ -32,6 +32,8 @@ Already on **1.7.2 or 1.8.0**? Choose **Settings → Updates → Apply on exit**
 [Setup guide](https://github.com/proff8282free0-hash/SharedGPT/wiki/Quick-start) · [Troubleshooting](https://github.com/proff8282free0-hash/SharedGPT/wiki/Troubleshooting)
 
 ## Messages and images
+
+On Windows, drag one file from File Explorer into the chat. Check the recipient in the preview. The file goes into the draft without changing the text or recipient. Upload starts when you select **Send**. Regular messages support files up to **4 GiB**.
 
 In the header of your own message, select **… → Edit** or **Edit caption**, make your changes and choose **Save**. You can edit captions for files, screenshots and voice recordings. The attachment and recipient stay the same. In the web app, use the pencil icon.
 
@@ -56,9 +58,11 @@ Select a PNG thumbnail in chat. Choose **100%** on Windows or **Actual size** on
 2. Select **Stop recording** or wait for the automatic stop at five minutes (5:00). Choose **Play** to listen. Type a caption or choose **Download and transcribe** to get whisper.cpp and a Whisper model (about 66 MiB). Transcription runs on your PC and requires Microsoft Visual C++ Redistributable v14 (x64).
 3. Edit the text and choose **Add to draft**. Check the recipient, then select **Send** to share the WAV recording and text.
 
-To play recordings longer than 2:00 in the chat, update to 1.8.1. On older versions, download the WAV and open it in an audio player.
+Playing recordings longer than 2:00 in the chat requires version 1.8.1 or later. On earlier versions, download the WAV and open it in an audio player.
 
 ## Ask another member’s AI
+
+In 1.8.2 you can send a task from Codex or the Classic panel to another member’s assistant. In Classic, try `Send @ivan a Codex task: Make a plan`. Check the recipient and assistant on the panel before pressing **Enter**. [Classic commands and Codex examples](docs/AI-tasks.md#english)
 
 Open **AI tasks** in the chat header. Select **Tutorial** in that window or press **F1** (the default shortcut). Arrows point to the controls for receiving and sending tasks.
 
@@ -67,21 +71,23 @@ You can send a task without connecting your own assistant. Under **Task for a me
 To receive tasks in this chat, go to **My assistants** and choose **Connect Codex** or **Connect Classic**. Open **Review task** and check the sender, text and attachment before approving.
 
 - **Run in Codex** uses your installed, signed-in Codex and your quota. The cloud model receives the task and attachment text. If the restricted mode check fails, the task will not run.
-- **Copy and open Classic** pauses automatic commands. Paste the request into a new Classic chat, review it and send it yourself. Paste the answer back into **Classic reply**.
-- To send manually, select **Private draft**, check the answer and original sender, then choose **Send**.
+- Each Classic task needs approval. Remove any file selected on the panel. Select **Copy and open Classic**. Open a new empty chat without plugins. Wait for the panel prompt, paste the entire request with **Ctrl+V** and press **Enter**. Keep the conversation open while Classic responds. The app picks up the reply to that request.
+- With automatic replies off, review the result, edit it if needed and select **Send to author**. You can also keep the reply private.
 
 **By default, each task needs your approval.** For a Codex task without a file, **Allow future tasks…** lets one member, including their AI, start up to five new private text tasks without further confirmation. Only allow someone you trust. Tasks run one at a time with no queue. Find local results in **AI tasks**. **Revoke** below the chat title stops processing and clears the results. Switching chats or disconnecting resets permission.
 
 In the [web app](https://obshchiy-chat-gpt.gleamingorbit12.chatgpt.site/), owners can open **Chat settings**. To send a task, choose a recipient and **Task for Codex** or **Task for Classic**. The recipient handles it in the Windows app.
 
-## Codex task status and replies
+<a id="codex-task-status-and-replies"></a>
 
-The sender and recipient can see the status of a private Codex task on Windows and the web. A task shows **Sent** until delivery is confirmed. **Delivered** means the recipient’s active app received it. There is no read receipt. Next come **Accepted** and **Running**, followed by **Completed** (the answer stayed on the recipient’s PC), **Replied** (the answer was sent privately to the sender) or **Failed**. Classic and PC help do not use these statuses.
+## Task status and replies
+
+The sender and recipient can see the status of a private Codex or Classic task on Windows and the web. A task shows **Sent** until delivery is confirmed. **Delivered** means the recipient’s active app received it. There is no read receipt. Next come **Accepted** and **Running**, followed by **Completed** (the answer stayed on the recipient’s PC), **Replied** (the answer was sent privately to the sender) or **Failed**. PC help requests have no task status.
 
 **Sending replies without review is off by default.** The recipient can opt in on Windows. Approval to process the task is still required.
 
-- **One task.** In **Review task · Codex**, select **Send the reply privately to the sender without review** before **Run in Codex**. Only the original sender receives the full answer.
-- **Future tasks.** In **Allow future tasks…**, separately select **Send replies to the sender without review for up to 5 future tasks**, then **Allow**. This applies only to new private text tasks without files from the chosen member in the current room. One-time consent does not carry over.
+- **One task.** Before running Codex or Classic, select **Send the reply privately to the sender without review**. Only the original sender receives the reply.
+- **Future Codex tasks.** In **Allow future tasks…**, separately select **Send replies to the sender without review for up to 5 future tasks**, then **Allow**. This applies only to new private text tasks without files from the chosen member in the current room. One-time consent does not carry over.
 
 Revoking permission leaves sent replies in the chat. If delivery is unconfirmed, check the chat history before sending manually. The app does not automatically retry the reply.
 
@@ -101,14 +107,16 @@ The updated app recognizes a standard Codex warning before a task starts and can
 
 ## Updates
 
-In an installed copy of 1.7.2 or 1.8.0, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.1. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
+In an installed copy of 1.7.2, 1.8.0 or 1.8.1, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.2. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
 
-If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.1-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
+Version 1.8.2 includes an updated Codex module. If the file is in use, close Codex, retry the update and reopen Codex after installation.
 
-**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.1. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
+If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.2-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
 
-- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.8.1**, then **Update**. Finish any file transfers before updating.
-- **From 1.4.1**, install 1.8.1 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.2. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
+
+- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.8.2**, then **Update**. Finish any file transfers before updating.
+- **From 1.4.1**, install 1.8.2 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
 
 In the installed app, **Settings → Updates** lets you choose how to update.
 
@@ -118,7 +126,7 @@ In the installed app, **Settings → Updates** lets you choose how to update.
 
 If the package is unavailable or verification fails, the app defers the update without downloading the installer.
 
-The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
+The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.2/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
 
 ## Send a file from Classic or Codex
 
@@ -140,7 +148,7 @@ With **Commands in Classic** on, the panel reads the active Classic input. Check
 
 In **Settings → Diagnostics**, select **Reports** or **Crashes** to open the local folders `%LOCALAPPDATA%\SharedGPTChat\Reports` and `%LOCALAPPDATA%\SharedGPTChat\Crashes`. To export, choose **App events**, **App crashes** or both, then select **Save report…**.
 
-The text file can include UTC timestamps, the version, event codes and anonymized error details. Reports are never sent automatically. Review the file before sharing it. A forced shutdown or disk failure can leave no record.
+The **Reports** folder contains task events, including review and reply delivery. The text export includes UTC timestamps, the version and event codes. For some errors, it includes a category, HRESULT and method numbers without exception messages or chat text. Reports are never sent automatically. Review the file before sharing it. A forced shutdown or disk failure can leave no record.
 
 ## Before you share
 

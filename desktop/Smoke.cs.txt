@@ -267,9 +267,11 @@ public partial class MainWindow
     public async Task Check(int port)
     {
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        string testSender = "";
         async Task<string> SignIn(string letter)
         {
             var id = letter + Guid.NewGuid().ToString("N");
+            if (letter == "B") testSender = id;
             using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/chat");
             request.Headers.Add("oai-authenticated-user-id", id);
             request.Headers.Add("oai-authenticated-user-email", id + "@example.invalid");
@@ -306,7 +308,7 @@ public partial class MainWindow
             throw new Exception("missing update entry");
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("Стрелки") || !DialogInfo.Text.Contains("05:00") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("личные задания в Codex и Classic") || !DialogInfo.Text.Contains("Перетащите файл") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -370,7 +372,7 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("AI tasks") || !english.DialogInfo.Text.Contains("05:00") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("Codex or Classic") || !english.DialogInfo.Text.Contains("Drop a file") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();
@@ -546,6 +548,7 @@ public partial class MainWindow
         if (history.Messages.Length != 2 || history.Messages[1].RecipientId != bobId) throw new Exception("history failed");
         if (!(await bob.Download(history.Messages[1].File!.Id)).Data.SequenceEqual(data)) throw new Exception("wrong file bytes");
         Snapshot("conversation");
+        await CheckFileDrop(bobId, name => Snapshot(name));
         CheckTutorial(name => Snapshot(name));
         await CheckTaskPanel(bobId, name => Snapshot(name));
         await CheckRoomWallpaper(name => Snapshot(name));
@@ -561,6 +564,7 @@ public partial class MainWindow
             ApplyLanguage();
             ApplyLabels();
             DisplayRecipient();
+            await CheckFileDrop(bobId, name => Snapshot(name));
             CheckTutorial(name => Snapshot(name));
             await CheckTaskPanel(bobId, name => Snapshot(name));
             WallpaperClick(this, new RoutedEventArgs());
@@ -733,6 +737,7 @@ public partial class MainWindow
             await CheckLongVoice(bob, observer, bobId);
             await CheckMessageActions(bob, observer, bobId);
             await CheckTaskStatusExchange(bob, observer, bobId, name => Snapshot(name));
+            await CheckPeers(http, port, testSender, bob, bobId, observer, name => Snapshot(name));
             Console.WriteLine("OK private voice delivery, caption, bytes and access control");
             foreach (var bad in new[] { "", "  ", "@all", " @all ", "@ALL" })
             {
