@@ -216,6 +216,54 @@ public partial class MainWindow
         return staged;
     }
 
+    private async Task CheckTaskPanel(string target, Action<string> snapshot)
+    {
+        static void Click(System.Windows.Controls.Button b) => b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var last = (Draft.Text, selected, attachment, retry);
+        var width = DialogCard.MaxWidth;
+        var height = PeopleScroll.MaxHeight;
+        var count = messages.Count;
+        string lang = L.English ? "-en" : "";
+        Draft.Text = L.Pick("Подготовь список дел.", "Make a to-do list.");
+        var request = Draft.Text;
+        OnAgentTasks(this, new RoutedEventArgs());
+        snapshot("task-panel" + lang);
+        var ui = taskControls ?? throw new Exception("Task tutorial button missing");
+        if (Confirm.IsEnabled || ui.Recipient.SelectedIndex != -1 || ui.Start.Visibility != Visibility.Visible)
+            throw new Exception("Task recipient must be explicit");
+        ui.Recipient.SelectedItem = ui.Recipient.Items.OfType<System.Windows.Controls.ComboBoxItem>()
+            .Single(i => i.Tag is Person p && p.Id == target);
+        ui.Engine.SelectedIndex = 1;
+        Click(ui.Codex);
+        if (!IsAgentConnected("Codex") || IsAgentConnected("Classic") ||
+            !Confirm.IsEnabled || ui.Engine.SelectedIndex != 1 || ui.Recipient.SelectedIndex < 0 ||
+            ui.Codex.Background == ui.Classic.Background) throw new Exception("Task connection or form reset");
+        snapshot("task-selected" + lang);
+        CheckTaskGuide(snapshot);
+        if (ui.Engine.SelectedIndex != 1 || ui.Recipient.SelectedIndex < 0 || !IsAgentConnected("Codex") ||
+            IsAgentConnected("Classic") || Draft.Text != request || taskControls != ui)
+            throw new Exception("Task guide changed user selections");
+        Click(ui.Codex);
+        Click(ui.Classic);
+        if (IsAgentConnected("Codex") || !IsAgentConnected("Classic")) throw new Exception("Classic connection");
+        Click(ui.Classic);
+        await confirmAction!();
+        if (taskControls != null || TaskGuideButton.Visibility != Visibility.Collapsed || selected?.Id != target ||
+            !AgentExecution.TryParse(Draft.Text, out string engine, out string body) || engine != "Classic" || body != request ||
+            messages.Count != count || IsAgentConnected("Classic") || DialogCard.MaxWidth != width || PeopleScroll.MaxHeight != height)
+            throw new Exception("Private task draft or layout restoration");
+        OnAgentTasks(this, new RoutedEventArgs());
+        if (taskControls?.Engine.SelectedIndex != 1 || taskControls.Recipient.SelectedIndex < 0)
+            throw new Exception("Lost model on task draft reopen");
+        taskControls.Engine.SelectedIndex = 2;
+        Click(Alternate);
+        if (Draft.Text != AgentExecution.Prefix("Classic") + "\r\n" + request || selected?.Id != target)
+            throw new Exception("Cancel changed task draft");
+        (Draft.Text, selected, attachment, retry) = last;
+        DisplayRecipient();
+        Console.WriteLine($"OK AI tasks panel {L.Pick("RU", "EN")}: independent connections, draft, recipient, dialog reset, no sends");
+    }
+
     public async Task Check(int port)
     {
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
@@ -258,7 +306,7 @@ public partial class MainWindow
             throw new Exception("missing update entry");
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("стрелки") || !DialogInfo.Text.Contains("общий фон") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("Стрелки") || !DialogInfo.Text.Contains("05:00") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -322,7 +370,7 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("Tutorial arrows") || !english.DialogInfo.Text.Contains("shared background") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("AI tasks") || !english.DialogInfo.Text.Contains("05:00") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();
@@ -499,6 +547,7 @@ public partial class MainWindow
         if (!(await bob.Download(history.Messages[1].File!.Id)).Data.SequenceEqual(data)) throw new Exception("wrong file bytes");
         Snapshot("conversation");
         CheckTutorial(name => Snapshot(name));
+        await CheckTaskPanel(bobId, name => Snapshot(name));
         await CheckRoomWallpaper(name => Snapshot(name));
         var surface = (SolidColorBrush)Color("Surface");
         var originalSurface = surface.Color;
@@ -513,6 +562,7 @@ public partial class MainWindow
             ApplyLabels();
             DisplayRecipient();
             CheckTutorial(name => Snapshot(name));
+            await CheckTaskPanel(bobId, name => Snapshot(name));
             WallpaperClick(this, new RoutedEventArgs());
             if (DialogTitle.Text != "My background" || Confirm.Content?.ToString() != "Save")
                 throw new Exception("English wallpaper picker");
@@ -680,6 +730,7 @@ public partial class MainWindow
             try { await observer.Download(sound.Id); throw new Exception("private voice accessible to third user"); }
             catch (ChatError) { }
             Snapshot("voice");
+            await CheckLongVoice(bob, observer, bobId);
             await CheckMessageActions(bob, observer, bobId);
             await CheckTaskStatusExchange(bob, observer, bobId, name => Snapshot(name));
             Console.WriteLine("OK private voice delivery, caption, bytes and access control");

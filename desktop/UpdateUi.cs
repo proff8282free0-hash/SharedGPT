@@ -23,8 +23,8 @@ public partial class MainWindow
 
     // Keep the installed version's notes available offline, even after a later release.
     private static string CurrentNotes => L.Pick(
-        "• В «Обучении» стрелки показывают, куда нажать. Можно пройти обзор или потренироваться на примерах.\n• Нажмите «Фон» в беседе, чтобы примерить картинку. Выбор сохранится на этом компьютере только для вас.\n• Владелец может изменить общий фон в «Управлении». Другие участники увидят его после сохранения, если у них выбран вариант «Как в чате».",
-        "• Tutorial arrows point to the controls as you explore the app. Try the exercises for hands-on practice.\n• Select Background in a chat to preview a picture. Your choice is saved just for you on this computer.\n• Chat owners can use Manage chat to change the shared background. After saving, members who follow the chat background will see it.");
+        "• В «Заданиях ИИ» нажмите «Обучение». Стрелки покажут, как принимать задания и как подготовить личное задание другому участнику.\n• Кнопки Codex и Classic показывают, кто подключён. «Создать черновик» оставит задание у вас до отправки.\n• Голосовые сообщения можно записывать до 5 минут. На отметке 05:00 запись остановится сама.",
+        "• Open AI tasks and select Tutorial. Arrows show how to receive tasks and prepare a private task for another member.\n• The Codex and Classic buttons show which assistants are connected. Create draft lets you review the task before sending it.\n• Record voice messages up to 5 minutes long. Recording stops automatically at 05:00.");
 
     private static bool installedNotesShown;
 

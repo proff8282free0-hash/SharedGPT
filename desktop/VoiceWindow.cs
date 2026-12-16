@@ -44,8 +44,7 @@ public partial class MainWindow
 
     private void AddVoicePlayback(StackPanel body, Attachment file)
     {
-        if (!VoiceWave.Fits(file.Size) || !file.Name.StartsWith("Voice-", StringComparison.Ordinal) ||
-            !file.Name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) return;
+        if (!VoiceWave.Eligible(file)) return;
         var duration = VoiceWave.DisplayDuration((int)file.Size);
         var listen = new Button
         {
@@ -57,12 +56,10 @@ public partial class MainWindow
             if (account == null || current == null || transfer != null || Shade.IsVisible) return;
             var client = account;
             var room = current;
-            var data = await client.Download(file.Id);
-            if (closed || client != account || room.Id != current?.Id) return;
-            if (data.Name != file.Name || data.Data.LongLength != file.Size || !VoiceWave.Valid(data.Data))
-                throw new ChatError(L.Pick("Файл не соответствует формату голосовых сообщений.",
-                    "This file is not a valid voice message."));
-            new VoiceWindow(file.Name, data.Data) { Owner = this }.ShowDialog();
+            var wav = await Transfer(L.Pick("Загрузка голосового сообщения", "Loading voice message"),
+                file.Name, file.Size, (progress, ct) => client.GetVoice(file, progress, ct), downloading: true);
+            if (closed || closeAfterTransfer || client != account || room.Id != current?.Id) return;
+            new VoiceWindow(file.Name, wav) { Owner = this }.ShowDialog();
         });
         body.Children.Add(listen);
     }
@@ -70,13 +67,13 @@ public partial class MainWindow
 
 internal sealed partial class VoiceWindow : Window
 {
-    private readonly StackPanel panel = new() { Margin = new Thickness(24) };
+    private readonly StackPanel panel = new();
     private readonly TextBlock time = new() { FontSize = 25, FontWeight = FontWeights.SemiBold };
     private readonly ProgressBar bar = new() { Height = 6, BorderThickness = new Thickness(0), Margin = new Thickness(0, 10, 0, 15) };
-    private readonly Button record = new() { Content = L.Pick("Начать запись", "Start recording") };
-    private readonly Button play = new() { Content = L.Pick("Прослушать", "Play") };
-    private readonly Button transcribe = new();
-    private readonly Button attach = new() { Content = L.Pick("В черновик", "Add to draft") };
+    private readonly Button record = new() { Content = L.Pick("Начать запись", "Start recording"), MinHeight = 42 };
+    private readonly Button play = new() { Content = L.Pick("Прослушать", "Play"), MinHeight = 42 };
+    private readonly Button transcribe = new() { MinHeight = 42 };
+    private readonly Button attach = new() { Content = L.Pick("В черновик", "Add to draft"), MinHeight = 42 };
     private readonly CheckBox automatic = new()
     {
         Content = L.Pick("Расшифровать после записи на этом ПК", "Transcribe on this PC after recording"),
@@ -113,27 +110,36 @@ internal sealed partial class VoiceWindow : Window
         FontSize = 14;
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
-        Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        panel.Children.Add(new TextBlock { Text = Title, Style = (Style)FindResource("Title") });
-        panel.Children.Add(new TextBlock
+        // Keep the recording and draft actions reachable when a long caption needs to scroll.
+        var root = new DockPanel { Margin = new Thickness(22) };
+        Content = root;
+        var controls = new StackPanel();
+        DockPanel.SetDock(controls, Dock.Top);
+        root.Children.Add(controls);
+        controls.Children.Add(new TextBlock { Text = Title, Style = (Style)FindResource("Title") });
+        controls.Children.Add(new TextBlock
         {
-            Text = subtitle, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 3, 0, 18)
+            Text = subtitle, ToolTip = subtitle, MaxHeight = 42, TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)FindResource("Small"), Margin = new Thickness(0, 3, 0, 14)
         });
         time.SetResourceReference(ForegroundProperty, "Accent");
-        panel.Children.Add(time);
+        controls.Children.Add(time);
         bar.SetResourceReference(ForegroundProperty, "Accent");
         bar.SetResourceReference(BackgroundProperty, "Tint");
-        panel.Children.Add(bar);
-        var actions = new WrapPanel();
-        panel.Children.Add(actions);
+        controls.Children.Add(bar);
+        var actions = new DockPanel();
+        controls.Children.Add(actions);
         play.Click += (_, _) => TogglePlayback();
         if (!listenOnly)
         {
             record.Click += (_, _) => ToggleRecording();
+            DockPanel.SetDock(record, Dock.Top);
             actions.Children.Add(record);
             play.SetResourceReference(StyleProperty, "Soft");
             play.Margin = new Thickness(0, 0, 8, 0);
+            play.MinWidth = 124;
             transcribe.SetResourceReference(StyleProperty, "Soft");
+            transcribe.SetResourceReference(BorderBrushProperty, "Accent");
             transcribe.Click += async (_, _) =>
             {
                 if (recognition == null) await Transcribe(offerDownload);
@@ -177,17 +183,15 @@ internal sealed partial class VoiceWindow : Window
             attach.Click += (_, _) => { if (Wav != null && recognition == null) DialogResult = true; };
             footer.Children.Add(attach);
         }
-        panel.Children.Add(footer);
-        timer.Tick += (_, _) =>
-        {
-            if (clock.Elapsed < Duration) UpdateProgress(clock.Elapsed);
-            else if (capture != null) ToggleRecording();
-            else StopPlayback();
-        };
+        DockPanel.SetDock(footer, Dock.Bottom);
+        root.Children.Add(footer);
+        root.Children.Add(new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        timer.Tick += (_, _) => Tick();
         Closed += (_, _) =>
         {
             finished = true;
             timer.Stop();
+            clock.Stop();
             capture?.Dispose();
             StopPlayback();
             recognition?.Cancel();
@@ -197,7 +201,9 @@ internal sealed partial class VoiceWindow : Window
     // Called only after an explicit click on a message and validation of the downloaded WAV.
     internal VoiceWindow(string title, byte[] audio) : this(title, true)
     {
+        if (!VoiceWave.Valid(audio)) throw new ChatError(L.Pick("Некорректная запись WAV.", "Invalid WAV recording."));
         Wav = audio;
+        UpdateProgress(TimeSpan.Zero);
         ContentRendered += (_, _) => TogglePlayback();
     }
 
@@ -214,11 +220,23 @@ internal sealed partial class VoiceWindow : Window
 
     private TimeSpan Duration => Wav == null ? TimeSpan.FromSeconds(VoiceWave.MaxSeconds) : VoiceWave.Duration(Wav.Length);
 
-    private void UpdateProgress(TimeSpan elapsed)
+    private void Tick()
     {
-        time.Text = elapsed.ToString(@"mm\:ss") + " / " + (Wav == null ? Duration.ToString(@"mm\:ss") : VoiceWave.DisplayDuration(Wav.Length));
-        bar.Maximum = Duration.TotalMilliseconds;
-        bar.Value = elapsed.TotalMilliseconds;
+        if (finished || !timer.IsEnabled) return;
+        if (!UpdateProgress(clock.Elapsed)) return;
+        if (capture != null) ToggleRecording();
+        else StopPlayback(completed: true);
+    }
+
+    private bool UpdateProgress(TimeSpan elapsed)
+    {
+        var duration = Duration;
+        bool ended = elapsed >= duration;
+        var end = Wav == null ? duration.ToString(@"mm\:ss") : VoiceWave.DisplayDuration(Wav.Length);
+        time.Text = (ended ? end : elapsed.ToString(@"mm\:ss")) + " / " + end;
+        bar.Maximum = duration.TotalMilliseconds;
+        bar.Value = ended ? bar.Maximum : elapsed.TotalMilliseconds;
+        return ended;
     }
 
     private void UpdateAttach()
@@ -231,7 +249,7 @@ internal sealed partial class VoiceWindow : Window
     {
         bool ready = Wav != null;
         record.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        play.Visibility = transcribe.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        play.Visibility = transcribe.Visibility = attach.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         offerDownload = !VoiceWhisper.IsCached;
         automatic.Visibility = ready || offerDownload ? Visibility.Collapsed : Visibility.Visible;
         automatic.IsEnabled = capture == null;
@@ -264,6 +282,7 @@ internal sealed partial class VoiceWindow : Window
                 return;
             }
             timer.Stop();
+            clock.Stop();
             var recorder = capture;
             capture = null;
             Wav = recorder.Finish();
@@ -272,12 +291,13 @@ internal sealed partial class VoiceWindow : Window
         catch (Exception ex)
         {
             timer.Stop();
+            clock.Stop();
             capture?.Dispose();
             capture = null;
             record.Content = L.Pick("Начать запись", "Start recording");
             status.Text = ex is ChatError ? ex.Message : L.Pick("Микрофон недоступен.", "Microphone unavailable.");
         }
-        UpdateProgress(TimeSpan.Zero);
+        UpdateProgress(Wav == null ? TimeSpan.Zero : Duration);
         RefreshControls();
         if (Wav != null && automatic.IsChecked == true && !offerDownload)
             await Transcribe(false);
@@ -286,7 +306,10 @@ internal sealed partial class VoiceWindow : Window
     internal static string AppendTranscript(string draft, string transcript) =>
         (draft.Length == 0 ? "" : draft + Environment.NewLine) + transcript.Trim();
 
-    private async Task Transcribe(bool allowDownload)
+    private Task Transcribe(bool allowDownload) => Transcribe(allowDownload, VoiceWhisper.TranscribeAsync);
+
+    private async Task Transcribe(bool allowDownload,
+        Func<byte[], IProgress<string>, CancellationToken, bool, Task<string>> recognize)
     {
         if (Wav == null || recognition != null || recognized || finished) return;
         using var request = new CancellationTokenSource();
@@ -299,7 +322,7 @@ internal sealed partial class VoiceWindow : Window
         {
             status.Text = L.Pick("Подготовка расшифровки…", "Preparing transcription…");
             RefreshControls();
-            var text = await VoiceWhisper.TranscribeAsync(Wav, progress, request.Token, allowDownload);
+            var text = await recognize(Wav, progress, request.Token, allowDownload);
             request.Token.ThrowIfCancellationRequested();
             if (finished) return;
             if (string.IsNullOrWhiteSpace(text)) throw new ChatError(L.Pick("Не удалось разобрать речь.", "No speech detected."));
@@ -344,16 +367,17 @@ internal sealed partial class VoiceWindow : Window
         }
     }
 
-    private void StopPlayback()
+    private void StopPlayback(bool completed = false)
     {
         if (player == null) return;
         timer.Stop();
+        clock.Stop();
         player.Stop();
         player.Stream?.Dispose();
         player.Dispose();
         player = null;
         if (finished) return;
         play.Content = L.Pick("Прослушать", "Play");
-        UpdateProgress(TimeSpan.Zero);
+        UpdateProgress(completed ? Duration : TimeSpan.Zero);
     }
 }

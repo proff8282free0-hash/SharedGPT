@@ -15,6 +15,8 @@ public partial class MainWindow
     private void Dialog(string title, string info, string? action = null, Func<Task>? submit = null, int maxLength = 0,
                         string? alternate = null, Func<Task>? secondary = null)
     {
+        ClearTaskGuide();
+        EndTaskPanel();
         EndWallpaperPreview();
         CloseChatImage();
         activePoll?.Cancel();
@@ -54,6 +56,8 @@ public partial class MainWindow
 
     private void Dismiss()
     {
+        ClearTaskGuide();
+        EndTaskPanel();
         EndWallpaperPreview();
         CloseChatImage();
         Shade.Visibility = Visibility.Collapsed;
@@ -83,7 +87,7 @@ public partial class MainWindow
 
     private void OnWindowKey(object sender, KeyEventArgs e)
     {
-        if (working) return;
+        if (working || TutorialOpen || TryStartTaskGuide(e)) return;
         if (e.Key == Key.Escape && Shade.IsVisible) { e.Handled = true; Dismiss(); }
         else if (e.Key == Key.F5 && Shell.IsEnabled && Shell.IsVisible) { e.Handled = true; RefreshRooms(sender, e); }
     }

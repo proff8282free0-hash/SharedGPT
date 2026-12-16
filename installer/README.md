@@ -5,13 +5,13 @@
 <a id="ru"></a>
 ## Установка и обновление
 
-Запустите `SharedGPT-Setup-1.8.0-x64.exe` под своей учётной записью Windows. Выберите язык мастера. Для установки в стандартную папку `%LOCALAPPDATA%\Programs\SharedGPT` права администратора не нужны. Ярлык в меню «Пуск» можно отключить. Создание ярлыка на рабочем столе и запуск программы в конце установки включаются вручную.
+Запустите `SharedGPT-Setup-1.8.1-x64.exe` под своей учётной записью Windows. Выберите язык мастера. Для установки в стандартную папку `%LOCALAPPDATA%\Programs\SharedGPT` права администратора не нужны. Ярлык в меню «Пуск» можно отключить. Создание ярлыка на рабочем столе и запуск программы в конце установки включаются вручную.
 
-В установленной версии 1.7.2 откройте **Настройки → Обновления**. Проверьте версию и изменения, затем нажмите **При выходе** для 1.8.0. Дождитесь готовности файлов. Завершите вход, задачи и передачи, отправьте или уберите черновики и закройте главное окно. После успешного обновления программа сама перезапустится и покажет изменения.
+Если установлена 1.7.2 или 1.8.0, откройте **Настройки → Обновления**. Проверьте версию и изменения, затем нажмите **При выходе** для 1.8.1. Дождитесь готовности файлов. Завершите вход, задачи и передачи, отправьте или уберите черновики и закройте главное окно. После успешного обновления программа сама перезапустится и покажет изменения.
 
-Если установлена 1.7.0 или 1.7.1, закройте программу и Codex. Запустите `SharedGPT-Setup-1.8.0-x64.exe` и выберите прежнюю папку. Удалять старую версию не нужно. В этих двух версиях закрытие окна не применяет даже готовое обновление.
+Если установлена 1.7.0 или 1.7.1, закройте программу и Codex. Запустите `SharedGPT-Setup-1.8.1-x64.exe` и выберите прежнюю папку. Удалять старую версию не нужно. В этих двух версиях закрытие окна не применяет даже готовое обновление.
 
-**Переносимая копия.** Скачайте полный архив `SharedGPT-Windows-x64.zip` из выпуска 1.8.0. Закройте программу и Codex и замените все восемь файлов в прежней папке. Откройте `Общий чат GPT.exe`. Кнопка **Обновить** в переносимой копии запускает мастер установки.
+**Переносимая копия.** Скачайте полный архив `SharedGPT-Windows-x64.zip` из выпуска 1.8.1. Закройте программу и Codex и замените все восемь файлов в прежней папке. Откройте `Общий чат GPT.exe`. Кнопка **Обновить** в переносимой копии запускает мастер установки.
 
 - **Переход с ZIP.** Закройте приложение. Оставьте прежнюю папку до завершения переноса. Установите программу в отдельную папку, откройте её и выберите «ChatGPT Classic и Codex» → «Подключить Codex» → «Подключить». Если оба модуля прошли проверку и подключение стандартное, сверьте пути и нажмите «Перенести». Перезапустите Codex. Если автоматический перенос недоступен, проверьте настройки MCP в Codex. Сам установщик не меняет подключение.
 - **С версии 1.5.0, 1.5.1 или 1.6.0** завершите передачи файлов и выберите **Обновления → Обновить**. Программа откроет мастер с параметром `/NORESTART`. Проверьте прежнюю папку и продолжите установку. Для перехода с 1.4.1 или переустановки закройте программу и запустите скачанный установщик вручную. Если файл занят, закройте использующую его программу и повторите попытку. При сохранении пути переподключать Codex не требуется.
@@ -27,13 +27,13 @@
 <a id="en"></a>
 ## Install and update
 
-Run `SharedGPT-Setup-1.8.0-x64.exe` under your Windows account and choose a language. The default folder is `%LOCALAPPDATA%\Programs\SharedGPT`. Setup runs without administrator privileges. You can skip the Start menu shortcut. The desktop shortcut and launching the app at the end of setup are both opt-in.
+Run `SharedGPT-Setup-1.8.1-x64.exe` under your Windows account and choose a language. The default folder is `%LOCALAPPDATA%\Programs\SharedGPT`. Setup runs without administrator privileges. You can skip the Start menu shortcut. The desktop shortcut and launching the app at the end of setup are both opt-in.
 
-In an installed copy of 1.7.2, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.0. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
+In an installed copy of 1.7.2 or 1.8.0, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.1. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
 
-If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.0-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
+If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.1-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
 
-**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.0. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
+**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.1. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
 
 - **Moving from a ZIP.** Close the app. Keep the old folder until the connection has moved. Install into a separate folder. Open the installed app and choose **ChatGPT Classic and Codex → Connect Codex → Connect**. For a standard connection with a recognized old module and the verified current module, check the paths and select **Move**. Restart Codex. If the move is unavailable, review your MCP settings in Codex. Setup itself leaves Codex settings alone.
 - **From 1.5.0, 1.5.1 or 1.6.0**, finish transfers and choose **Updates → Update**. The app opens the wizard with `/NORESTART`. Check the previous installation folder and proceed. To upgrade from 1.4.1 or reinstall manually, close the app first and run the downloaded installer. If a file is in use, close the program using it and retry. Codex keeps its existing connection when the path stays the same.
@@ -60,14 +60,14 @@ Run [Build-Setup.ps1](Build-Setup.ps1) from the repository root in PowerShell 7.
 ```powershell
 pwsh -NoProfile -File ./installer/Build-Setup.ps1 `
   -ZipPath 'C:\Release\SharedGPT-Windows-x64.zip' `
-  -ZipSha256 '<64 hex characters>' -Version 1.8.0 `
+  -ZipSha256 '<64 hex characters>' -Version 1.8.1 `
   -IsccPath 'C:\Inno Setup 6\ISCC.exe' -OutDir 'C:\Release'
 ```
 
 | ISCC | Input / Вход |
 | --- | --- |
 | `/DPayloadDir=<path>` | Absolute extraction folder / Абсолютный путь распаковки |
-| `/DReleaseVersion=1.8.0` | `x.y.z` → `x.y.z.0` in the desktop EXE |
+| `/DReleaseVersion=1.8.1` | `x.y.z` → `x.y.z.0` in the desktop EXE |
 | `/DChatSha256=<hash>` | `Общий чат GPT.exe` |
 | `/DBridgeSha256=<hash>` | `SharedGpt.Mcp.exe` |
 | `/DConnectRuSha256=<hash>` | `Подключить Codex.cmd` |

@@ -59,8 +59,8 @@ public partial class MainWindow
                     T("Отправились бы и текст, и снимок. Сначала уберите вложение.", "That would send both the text and the screenshot. Remove the attachment first."))),
 
             new(T("Голос и эмодзи", "Voice and emoji"), T("Запишите голосовое сообщение", "Record a voice message"),
-                T("Микрофон открывает запись до двух минут. Перед отправкой прослушайте её. Для расшифровки может понадобиться загрузка локальной модели. Эмодзи доступны по кнопке со смайликом.",
-                  "Use the microphone to record up to two minutes. Listen back before sending. Transcription may require downloading a local model. Choose the smiley to add emoji."),
+                T("Микрофон открывает запись до пяти минут. Перед отправкой прослушайте её. Для расшифровки может понадобиться загрузка локальной модели. Эмодзи доступны по кнопке со смайликом.",
+                  "Use the microphone to record up to five minutes. Listen back before sending. Transcription may require downloading a local model. Choose the smiley to add emoji."),
                 T("Где начать запись? В этом упражнении микрофон выключен.", "Where do you start recording? This exercise does not use your microphone."),
                 new(T("Добавить эмодзи", "Add emoji"), "\uE899", false,
                     T("Смайлик открывает палитру. Выберите микрофон.", "The smiley opens the emoji picker. Choose the microphone.")),
@@ -129,11 +129,16 @@ public partial class MainWindow
     {
         if (closed || working || transfer != null || classicJob != null || AgentTaskBusy || agentTrust?.Running != null ||
             Shade.Visibility == Visibility.Visible || TutorialOpen) return;
+        StartGuide();
+    }
+
+    private void StartGuide(GuideStep[]? taskSteps = null)
+    {
         activePoll?.Cancel();
         HideNotice(null, EventArgs.Empty);
         tutorialReturnFocus = Keyboard.FocusedElement;
         PracticePanel.Visibility = Visibility.Collapsed;
-        guide = new GuidePanel(this);
+        guide = new GuidePanel(this, taskSteps);
         TutorialLayer.Background = null;
         TutorialLayer.Children.Add(guide);
         TutorialLayer.Visibility = Visibility.Visible;
@@ -143,7 +148,7 @@ public partial class MainWindow
 
     private void ShowExercises()
     {
-        if (!TutorialOpen || guide == null) return;
+        if (!TutorialOpen || guide == null || guide.IsTaskGuide) return;
         HideGuide();
         lessons = BuildLessons();
         completedLessons = new bool[lessons.Length];
@@ -250,15 +255,20 @@ public partial class MainWindow
 
     private void TutorialKey(object sender, KeyEventArgs e)
     {
-        if (guide != null && Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Left or Key.Right)
+        if (HandleTutorialKey(e.Key, Keyboard.Modifiers, e.IsRepeat)) e.Handled = true;
+    }
+
+    private bool HandleTutorialKey(Key key, ModifierKeys modifiers, bool repeat)
+    {
+        if (repeat && key is Key.Escape or Key.Enter or Key.Space) return true;
+        if (guide != null && modifiers == ModifierKeys.None && key is Key.Left or Key.Right)
         {
-            e.Handled = true;
-            if (!e.IsRepeat) guide.Move(e.Key == Key.Right ? 1 : -1);
-            return;
+            if (!repeat) guide.Move(key == Key.Right ? 1 : -1);
+            return true;
         }
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
+        if (key != Key.Escape) return false;
         CloseTutorial();
+        return true;
     }
 
     private void CloseTutorialClick(object sender, RoutedEventArgs e) => CloseTutorial();
@@ -274,6 +284,7 @@ public partial class MainWindow
         SetEnabled();
         if (tutorialReturnFocus is UIElement { IsVisible: true, IsEnabled: true } previous) previous.Focus();
         tutorialReturnFocus = null;
+        RestoreTaskGuide();
     }
 
 #if SHARED_GPT_SMOKE

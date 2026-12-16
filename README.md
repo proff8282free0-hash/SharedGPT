@@ -9,11 +9,11 @@
 Invite your team to a room with a code. Share text, voice messages, AI answers and files up to **4 GiB** with the whole group or just one person. Everyone signs in with their own ChatGPT account.
 
 <p align="center">
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SharedGPT-Setup-1.8.0-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
-  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.0">What’s new in 1.8.0</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SharedGPT-Setup-1.8.1-x64.exe"><img src="docs/download.svg" width="300" alt="Download the Windows x64 installer"/></a><br/>
+  <a href="https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.1">What’s new in 1.8.1</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SharedGPT-Windows-x64.zip">Portable ZIP</a>　·　<a href="https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SHA256SUMS.txt">SHA-256</a>
 </p>
 
-Already on **1.7.2**? Choose **Settings → Updates → Apply on exit** in the installed app. For **1.7.0 or 1.7.1**, run the 1.8.0 installer once in the same folder.
+Already on **1.7.2 or 1.8.0**? Choose **Settings → Updates → Apply on exit** in the installed app. For **1.7.0 or 1.7.1**, run the 1.8.1 installer once in the same folder.
 
 <p align="center">
   <picture>
@@ -24,7 +24,7 @@ Already on **1.7.2**? Choose **Settings → Updates → Apply on exit** in the i
 
 ## Start your first chat
 
-1. **Install for your Windows account.** Run `SharedGPT-Setup-1.8.0-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
+1. **Install for your Windows account.** Run `SharedGPT-Setup-1.8.1-x64.exe` and open **Shared GPT Chat** from Start. For the portable ZIP, extract all eight files together and run `Общий чат GPT.exe`.
 2. **Sign in with ChatGPT.** Get your **10-character sign-in code** in the browser and enter it in the app. Keep this code private.
 3. **Invite your team.** Choose **New chat → Create chat → Invite → Create code**. Send the **16-character invitation** to your team. They can select **Join with a code** and confirm the room name.
 4. **Choose a recipient.** Messages go to **Everyone in this chat** by default. For private delivery, select a member before attaching a file.
@@ -53,14 +53,18 @@ Select a PNG thumbnail in chat. Choose **100%** on Windows or **Actual size** on
 ## Record a voice message on Windows
 
 1. Choose a recipient. With no file attached, select the microphone or press **Ctrl+Shift+R**, then choose **Start recording**. You need permission to send files.
-2. Select **Stop recording** within two minutes or wait for the automatic stop. Choose **Play** to listen. Type a caption or choose **Download and transcribe** to get whisper.cpp and a Whisper model (about 66 MiB). Transcription runs on your PC and requires Microsoft Visual C++ Redistributable v14 (x64).
+2. Select **Stop recording** or wait for the automatic stop at five minutes (5:00). Choose **Play** to listen. Type a caption or choose **Download and transcribe** to get whisper.cpp and a Whisper model (about 66 MiB). Transcription runs on your PC and requires Microsoft Visual C++ Redistributable v14 (x64).
 3. Edit the text and choose **Add to draft**. Check the recipient, then select **Send** to share the WAV recording and text.
+
+To play recordings longer than 2:00 in the chat, update to 1.8.1. On older versions, download the WAV and open it in an audio player.
 
 ## Ask another member’s AI
 
-In **AI tasks**, choose a member and their Codex or Classic, then **Create draft**. Keep the first line and start your request on the next line. Send it privately. You can attach one UTF-8 TXT, MD, JSON or CSV file up to **32 KiB**. The **4 GiB** limit applies to regular file transfers.
+Open **AI tasks** in the chat header. Select **Tutorial** in that window or press **F1** (the default shortcut). Arrows point to the controls for receiving and sending tasks.
 
-To handle incoming tasks, connect the app under **AI tasks** in the current room. Open **Review task** and check the sender, text and attachment before approving.
+You can send a task without connecting your own assistant. Under **Task for a member**, choose the recipient in **To**. Select Codex or Classic in **Assistant or task type**, then choose **Create draft**. Keep the first line and start your request on the next line. Send it privately. You can attach one UTF-8 TXT, MD, JSON or CSV file up to **32 KiB**. The **4 GiB** limit applies to regular file transfers.
+
+To receive tasks in this chat, go to **My assistants** and choose **Connect Codex** or **Connect Classic**. Open **Review task** and check the sender, text and attachment before approving.
 
 - **Run in Codex** uses your installed, signed-in Codex and your quota. The cloud model receives the task and attachment text. If the restricted mode check fails, the task will not run.
 - **Copy and open Classic** pauses automatic commands. Paste the request into a new Classic chat, review it and send it yourself. Paste the answer back into **Classic reply**.
@@ -85,7 +89,7 @@ The updated app recognizes a standard Codex warning before a task starts and can
 
 ## PC help
 
-1. In **AI tasks**, choose a member and **PC help · Codex**, then **Create draft**. Keep `[SharedGPT:Help]` on the first line. Describe the problem on the recipient’s PC on the next line. Send the request privately without a file. In the web app, choose **PC help**.
+1. In **AI tasks**, choose the member in **To** and select **PC help · Codex** in **Assistant or task type**. Choose **Create draft**. Keep `[SharedGPT:Help]` on the first line. Describe the problem on the recipient’s PC on the next line. Send the request privately without a file. In the web app, choose **PC help**.
 2. The recipient selects **Review request · PC help**, checks the sender and text and approves each request separately. Permission for future Codex tasks does not apply.
 3. **Open Codex** opens a new draft through a Windows link. If the app offers to copy the text, paste it into the new chat with **Ctrl+V**. Check the folder, permissions and text. You submit the request in Codex and decide what actions to allow. The sender gets no control of your PC or automatic access to the reply.
 
@@ -97,14 +101,14 @@ The updated app recognizes a standard Codex warning before a task starts and can
 
 ## Updates
 
-In an installed copy of 1.7.2, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.0. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
+In an installed copy of 1.7.2 or 1.8.0, open **Settings → Updates**. Review the version and release notes, then select **Apply on exit** for 1.8.1. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
 
-If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.0-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
+If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run `SharedGPT-Setup-1.8.1-x64.exe` in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
 
-**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.0. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
+**Portable copy.** Download the full `SharedGPT-Windows-x64.zip` from release 1.8.1. Close the app and Codex and replace all eight files in the original folder. Open `Общий чат GPT.exe`. The **Update** button in a portable copy starts the setup wizard.
 
-- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.8.0**, then **Update**. Finish any file transfers before updating.
-- **From 1.4.1**, install 1.8.0 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
+- **From 1.5.0, 1.5.1 or 1.6.0**, select **Updates** or **Update to 1.8.1**, then **Update**. Finish any file transfers before updating.
+- **From 1.4.1**, install 1.8.1 manually. Sign in with the same account to keep your chats. [Installation and removal](installer/README.md#en)
 
 In the installed app, **Settings → Updates** lets you choose how to update.
 
@@ -114,7 +118,7 @@ In the installed app, **Settings → Updates** lets you choose how to update.
 
 If the package is unavailable or verification fails, the app defers the update without downloading the installer.
 
-The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.0/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
+The app verifies signed manifests and file hashes. The installer and both EXEs lack Windows publisher signatures. Windows may show a warning. For manual downloads, [check the published sums](https://github.com/proff8282free0-hash/SharedGPT/releases/download/v1.8.1/SHA256SUMS.txt). [Windows publisher signing](docs/Windows-signing.md#english)
 
 ## Send a file from Classic or Codex
 

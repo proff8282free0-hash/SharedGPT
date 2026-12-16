@@ -1,4 +1,4 @@
-Shared GPT Chat  •  Windows x64  •  Version 1.8.0
+Shared GPT Chat  •  Windows x64  •  Version 1.8.1
 
 GET STARTED
 
@@ -15,14 +15,14 @@ Only share the 16-character invitation code. Anyone who signs in with it can joi
 
 VERSION AND UPDATES
 
-In an installed copy of 1.7.2, open “Settings → Updates”. Review the version and release notes, then select “Apply on exit” for 1.8.0. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
+In an installed copy of 1.7.2 or 1.8.0, open “Settings → Updates”. Review the version and release notes, then select “Apply on exit” for 1.8.1. Wait for the files to be ready. Finish signing in, let tasks and transfers finish, send or clear drafts and close the main window. After a successful update, the app restarts and shows what changed.
 
-If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run SharedGPT-Setup-1.8.0-x64.exe in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
+If 1.7.0 or 1.7.1 is installed, close the app and Codex. Run SharedGPT-Setup-1.8.1-x64.exe in the same installation folder. You do not need to uninstall first. In these two versions, closing the window cannot apply an update even if it is ready.
 
-Portable copy. Download the full SharedGPT-Windows-x64.zip from release 1.8.0. Close the app and Codex and replace all eight files in the original folder. Open “Общий чат GPT.exe”. The “Update” button in a portable copy starts the setup wizard.
+Portable copy. Download the full SharedGPT-Windows-x64.zip from release 1.8.1. Close the app and Codex and replace all eight files in the original folder. Open “Общий чат GPT.exe”. The “Update” button in a portable copy starts the setup wizard.
 
-• From 1.5.0, 1.5.1 or 1.6.0, finish any transfers and select “Updates” or “Update to 1.8.0”. Choose “Update” and follow the setup wizard.
-• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.8.0-x64.exe.
+• From 1.5.0, 1.5.1 or 1.6.0, finish any transfers and select “Updates” or “Update to 1.8.1”. Choose “Update” and follow the setup wizard.
+• From 1.4.1, update manually. Finish your transfers, close the app and Codex, then run SharedGPT-Setup-1.8.1-x64.exe.
 • Sign in with the same ChatGPT account to access your chats. If Codex uses the ZIP copy, keep that folder until you move the connection. See “Connect Codex” below.
 
 In the installed app, “Settings → Updates” lets you choose how to update.
@@ -35,9 +35,9 @@ If the package is unavailable or verification fails, the app defers the update w
 
 The app verifies the update manifest signature and file hashes. You do not need to download or open the JSON files or the ZIP of changes yourself.
 
-Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.0
+Get the downloads and SHA256SUMS.txt from https://github.com/proff8282free0-hash/SharedGPT/releases/tag/v1.8.1
 
-The installer and both EXEs in version 1.8.0 lack Windows publisher signatures. Windows may show a warning when you run them.
+The installer and both EXEs in version 1.8.1 lack Windows publisher signatures. Windows may show a warning when you run them.
 
 TUTORIAL AND SETTINGS
 
@@ -66,15 +66,19 @@ Select a PNG thumbnail in chat. Choose “100%” on Windows or “Actual size�
 VOICE MESSAGES
 
 1. Select the recipient. You need permission to send files and a draft with no attachment. Select the microphone or press Ctrl+Shift+R, then choose “Start recording”. The app uses your default Windows microphone.
-2. Choose “Stop recording” or wait for recording to stop after two minutes. Choose “Play” to review the audio. You can type a caption yourself.
+2. Choose “Stop recording” or wait for the automatic stop at five minutes (5:00). Choose “Play” to review the audio. You can type a caption yourself.
 3. For the first transcript, select “Download and transcribe”. This downloads whisper.cpp from GitHub and a Whisper model from Hugging Face (about 66 MiB total). Allow about 90 MiB of free space. You need Microsoft Visual C++ Redistributable v14 (x64). Transcription runs on your PC. You can transcribe later recordings automatically or select “Transcribe”.
 4. Edit the text and select “Add to draft”. Check the recipient, then choose “Send”. The recipient gets the WAV recording and the text together. Select “Play voice message” to listen to a recording in chat.
 
-ASK ANOTHER MEMBER’S AI
+To play recordings longer than 2:00 in the chat, update to 1.8.1. On older versions, download the WAV and open it in an audio player.
 
-1. Open “AI tasks” in the chat header. Select the member and their app, Codex or Classic, then choose “Create draft”. Keep [SharedGPT:Codex] or [SharedGPT:Classic] on the first line. Start the task on the second line, for example “Turn this text into a short outline.” Check the name and send the private message.
+AI TASKS
+
+Open “AI tasks” in the chat header. Select “Tutorial” in that window or press F1 (the default shortcut). Arrows point to the controls for receiving and sending tasks. Use “Next” and “Back” or the → and ← keys. Press Esc at any time or choose “Return” on the last step. The task window stays open with your selections intact. The tutorial sends nothing.
+
+1. Under “Task for a member”, choose the recipient in “To”. Select Codex or Classic in “Assistant or task type”, then choose “Create draft”. Keep [SharedGPT:Codex] or [SharedGPT:Classic] on the first line. Start the task on the second line, for example “Turn this text into a short outline.” Check the name and send the private message.
 2. You can attach one UTF-8 TXT, MD, JSON or CSV file up to 32 KiB. Regular file transfers still support 4 GiB. You need private messaging and AI permissions, plus file permission for an attachment.
-3. To receive tasks, open “AI tasks” and select “Connect Codex” or “Connect Classic”. This lasts until you disconnect, switch chats or sign out. Choose “Review task” on the message. Check the sender, task and file contents. Approve only what you are willing to share with the AI.
+3. To receive tasks in this chat, go to “My assistants” and choose “Connect Codex” or “Connect Classic”. This lasts until you disconnect, switch chats or sign out. Choose “Review task” on the message. Check the sender, task and file contents. Approve only what you are willing to share with the AI.
 
 • “Run in Codex” starts your installed Codex with restrictions. The cloud model receives the task and attachment text. This uses your quota. You must be signed in to a compatible version of Codex. If the restricted mode check fails, the task will not run.
 • “Copy and open Classic” pauses panel commands. Start a new Classic chat, paste with Ctrl+V, review the request and submit it yourself. Copy the answer into “Classic reply” in Shared GPT Chat.
@@ -99,7 +103,7 @@ The updated app recognizes a standard Codex warning before a task starts and can
 
 PC HELP
 
-1. In “AI tasks”, choose a member and “PC help · Codex”, then “Create draft”. Keep [SharedGPT:Help] on the first line. Describe the problem on the recipient’s PC on the next line. Send the request privately without a file. In the web app, choose “PC help”.
+1. In “AI tasks”, choose the member in “To” and select “PC help · Codex” in “Assistant or task type”. Choose “Create draft”. Keep [SharedGPT:Help] on the first line. Describe the problem on the recipient’s PC on the next line. Send the request privately without a file. In the web app, choose “PC help”.
 2. The recipient selects “Review request · PC help”, checks the sender and text and approves each request separately. Permission for future Codex tasks does not apply.
 3. “Open Codex” opens a new draft through a Windows link. If the app offers to copy the text, paste it into the new chat with Ctrl+V. Check the folder, permissions and text. You submit the request in Codex and decide what actions to allow. The sender gets no control of your PC or automatic access to the reply.
 

@@ -23,6 +23,7 @@ public partial class MainWindow
         private readonly Brush shade = new SolidColorBrush(System.Windows.Media.Color.FromArgb(153, 17, 20, 42));
         private readonly Action close;
         internal readonly Brush Backdrop;
+        internal bool IsTaskGuide { get; }
         internal readonly Button Back, Next, Exercises;
         internal int Index { get; private set; }
         internal int Count => steps.Length;
@@ -31,9 +32,10 @@ public partial class MainWindow
         internal Rect CardArea { get; private set; }
         private Point origin, tip;
 
-        internal GuidePanel(MainWindow owner)
+        internal GuidePanel(MainWindow owner, GuideStep[]? taskSteps)
         {
-            steps = owner.BuildGuide();
+            IsTaskGuide = taskSteps != null;
+            steps = taskSteps ?? owner.BuildGuide();
             close = owner.CloseTutorial;
             Backdrop = owner.TutorialLayer.Background;
             Background = Brushes.Transparent;
@@ -92,7 +94,8 @@ public partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Left, Content = L.Pick("Упражнения", "Exercises"),
                 ToolTip = L.Pick("Потренируйтесь на примерах", "Practice with sample questions")
             };
-            Exercises.Click += (_, _) => owner.ShowExercises();
+            if (IsTaskGuide) Exercises.Visibility = Visibility.Collapsed;
+            else Exercises.Click += (_, _) => owner.ShowExercises();
             controls.Children.Add(Exercises);
             DockChild(controls, Dock.Bottom);
 
@@ -137,7 +140,8 @@ public partial class MainWindow
             ((StackPanel)content.Content).Children[2].Visibility = Vis(Index == 0);
             AutomationProperties.SetName(card, $"{position.Text}. {heading.Text}. {body.Text}");
             Back.IsEnabled = Index > 0;
-            Next.Content = Index == Count - 1 ? L.Pick("Готово", "Done") : L.Pick("Далее", "Next");
+            string finish = IsTaskGuide ? L.Pick("Вернуться", "Return") : L.Pick("Готово", "Done");
+            Next.Content = Index == Count - 1 ? finish : L.Pick("Далее", "Next");
             Next.ToolTip = Next.Content + " (→)";
             content.ScrollToTop();
             Next.Focus();
@@ -164,23 +168,23 @@ public partial class MainWindow
             double cx = target.X + target.Width / 2, cy = target.Y + target.Height / 2;
             double right = width - target.Right, left = target.Left, below = height - target.Bottom, above = target.Top;
             double gap = width < 780 ? 35 : 45;
-            double sideSpace = Math.Max(left, right) - gap - margin;
+            double sideSpace = (IsTaskGuide ? right : Math.Max(left, right)) - gap - margin;
             double verticalSpace = Math.Max(above, below) - gap - margin;
-            bool horizontal = sideSpace >= 374 || sideSpace >= 230 && verticalSpace < 282;
+            bool horizontal = sideSpace >= 374 || sideSpace >= 230 && (IsTaskGuide || verticalSpace < 282);
             double w = horizontal ? Math.Min(374, sideSpace) : Math.Min(374, width - margin * 2);
             double maxHeight = horizontal ? height - margin * 2 : verticalSpace;
             // The login screen leaves only about 255 DIPs beside the button at minimum window size.
             bool narrow = w < 300;
             var padding = narrow ? new Thickness(10, 9, 10, 11) : new Thickness(17, 11, 17, 14);
             if (card.Padding != padding) card.Padding = padding;
-            Back.Content = narrow ? "←" : L.Pick("Назад", "Back");
+            Back.Content = narrow && !IsTaskGuide ? "←" : L.Pick("Назад", "Back");
             AutomationProperties.SetName(Back, L.Pick("Назад", "Back"));
             card.Measure(new Size(Math.Max(0, w), Math.Max(0, maxHeight)));
             double h = card.DesiredSize.Height;
             double x, y;
             if (horizontal)
             {
-                int sign = right >= left ? 1 : -1;
+                int sign = IsTaskGuide || right >= left ? 1 : -1;
                 x = sign == 1 ? target.Right + gap : target.Left - gap - w;
                 y = Math.Clamp(cy - h / 2, margin, Math.Max(margin, height - h - margin));
                 double arrowY = Math.Clamp(cy, y + 22, y + Math.Max(22, h - 22));

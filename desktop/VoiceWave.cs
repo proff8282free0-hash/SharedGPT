@@ -8,12 +8,17 @@ internal static class VoiceWave
 {
     internal const int SampleRate = 16_000;
     internal const int BytesPerSecond = SampleRate * 2;
-    internal const int MaxSeconds = 120;
+    internal const int MaxSeconds = 5 * 60;
     internal const int MaxBytes = MaxSeconds * BytesPerSecond;
     internal const int HeaderSize = 44;
 
     internal static bool Fits(long size) => size is >= HeaderSize + BytesPerSecond / 4 and <= HeaderSize + MaxBytes
         && size % 2 == 0;
+
+    internal static bool Eligible(Attachment file) =>
+        Fits(file.Size) && Guid.TryParseExact(file.Id, "D", out _) &&
+        file.Name is { Length: > 10 and <= 180 } name && name.StartsWith("Voice-", StringComparison.Ordinal) &&
+        name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && name.IndexOfAny(['/', '\\', ':']) < 0;
 
     private static void Header(byte[] wav, int pcmBytes)
     {
@@ -43,19 +48,47 @@ internal static class VoiceWave
     }
 
     // Never pass a downloaded file to the audio subsystem based solely on a name or extension.
-    internal static bool Valid(byte[] wav)
+    internal static bool ValidHeader(ReadOnlySpan<byte> prefix, long size)
     {
-        if (!Fits(wav.LongLength)) return false;
+        if (!Fits(size) || prefix.Length < HeaderSize) return false;
         var expected = new byte[HeaderSize];
-        Header(expected, wav.Length - HeaderSize);
-        return wav.AsSpan(0, HeaderSize).SequenceEqual(expected);
+        Header(expected, (int)size - HeaderSize);
+        return prefix[..HeaderSize].SequenceEqual(expected);
     }
+
+    internal static bool Valid(byte[] wav) => ValidHeader(wav, wav.LongLength);
 
     internal static TimeSpan Duration(int size) =>
         TimeSpan.FromSeconds((size - HeaderSize) / (double)BytesPerSecond);
 
     internal static string DisplayDuration(int size) =>
         TimeSpan.FromSeconds(Math.Ceiling(Duration(size).TotalSeconds)).ToString(@"mm\:ss");
+}
+
+internal sealed partial class ChatService
+{
+    // Five minutes of PCM crosses the 5 MiB limit of the single-response download.
+    // GetPart authenticates every request and verifies the returned part length.
+    internal async Task<byte[]> GetVoice(Attachment file, Action<TransferStep> progress, CancellationToken ct)
+    {
+        static ChatError Invalid() => new(L.Pick("Файл не соответствует формату голосовых сообщений.",
+            "This file is not a valid voice message."));
+        ct.ThrowIfCancellationRequested();
+        if (!VoiceWave.Eligible(file)) throw Invalid();
+        var wav = new byte[(int)file.Size];
+        for (int offset = 0, part = 1; offset < file.Size; part++)
+        {
+            int length = PartLength(file.Size, offset);
+            var chunk = await WithRetry(() => GetPart(file.Id, part, length, ct), new(offset), progress, ct);
+            ct.ThrowIfCancellationRequested();
+            if (offset == 0 && !VoiceWave.ValidHeader(chunk, file.Size)) throw Invalid();
+            chunk.CopyTo(wav, offset);
+            offset += length;
+            progress(new(offset));
+            ct.ThrowIfCancellationRequested();
+        }
+        return wav;
+    }
 }
 
 // A single bounded input buffer. WinMM owns it from waveInAddBuffer through reset/unprepare.

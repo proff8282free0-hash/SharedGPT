@@ -61,8 +61,8 @@ public partial class MainWindow
                 if (roomSettings?.Permissions.Files != false)
                 {
                     Add(VoiceButton, T("Запишите голос", "Record a voice message"),
-                        T($"Нажмите на микрофон или {ShortcutText(ChatAction.Voice)}. Запишите до двух минут и прослушайте запись. Расшифровка превращает речь в текст на этом ПК. При первом запуске потребуется загрузка.",
-                          $"Select the microphone or press {ShortcutText(ChatAction.Voice)}. Record up to two minutes and listen back. Transcription turns speech into text on this PC. First use requires a download."));
+                        T($"Нажмите на микрофон или {ShortcutText(ChatAction.Voice)}. Запишите до пяти минут и прослушайте запись. Расшифровка превращает речь в текст на этом ПК. При первом запуске потребуется загрузка.",
+                          $"Select the microphone or press {ShortcutText(ChatAction.Voice)}. Record up to five minutes and listen back. Transcription turns speech into text on this PC. First use requires a download."));
                 }
                 if (current.IsVault)
                     Add(SendButton, T("Сохраните для себя", "Save for yourself"),
@@ -88,8 +88,8 @@ public partial class MainWindow
                         T("Если не удаётся прикрепить файл или пригласить друга, откройте «Управление». Здесь видно, что вам разрешено. Чтобы изменить права, обратитесь к владельцу беседы.",
                           "If you can’t attach a file or invite a friend, open “Manage chat” to see what’s allowed. Ask the owner to change your permissions."));
                 Add(AgentTasksButton, T("Поручите задачу помощнику", "Send an AI task"),
-                    T("В «Заданиях ИИ» выберите участника и его помощника. Нажмите «Создать черновик». Оставьте первую строку как есть, ниже опишите задачу и отправьте лично. «Доставлено» означает, что приложение получило задание.",
-                      "In “AI tasks”, choose a member and their assistant. Select “Create draft”. Keep the first line, describe the task below it and send privately. “Delivered” means the recipient’s app got the task."));
+                    T("Откройте «Задания ИИ» и нажмите «Обучение» вверху окна. Стрелки покажут, где выбрать участника и помощника. «Создать черновик» подготовит личное сообщение. Допишите задание со второй строки и отправьте.",
+                      "Open “AI tasks” and select “Tutorial” at the top. Arrows show where to choose a member and an assistant. “Create draft” prepares a private message. Write the task on the second line, then send it."));
                 Add(AgentTasksButton, T("Решите, кому доверять", "Choose what to allow"),
                     T("Для входящих заданий подключите здесь Codex или Classic. Откройте «Проверить задание» в сообщении. Прочитайте запрос и проверьте автора. Запуск расходует ваш лимит. Автоответ Codex требует вашего разрешения.",
                       "Connect Codex or Classic here for incoming tasks. Select “Review task” in the message. Check the sender and request. Running it uses your quota. Codex needs your permission to send a reply automatically."));

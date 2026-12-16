@@ -147,7 +147,7 @@ public partial class MainWindow : Window
         Hint(SignInSettings, SettingsLabel.Text, ShortcutText(ChatAction.Settings));
         Hint(TutorialButton, TutorialLabel.Text, ShortcutText(ChatAction.Tutorial));
         Hint(SignInTutorial, SignInTutorialLabel.Text, ShortcutText(ChatAction.Tutorial));
-        Hint(VoiceButton, L.Pick("Записать голосовое сообщение · до 2 мин", "Record a voice message · up to 2 min"), ShortcutText(ChatAction.Voice));
+        Hint(VoiceButton, L.Pick("Записать голосовое сообщение · до 5 мин", "Record a voice message · up to 5 min"), ShortcutText(ChatAction.Voice));
         Hint(PasteAnswerButton, L.Pick("Вставить скриншот или текст, например ответ из ChatGPT Classic",
             "Paste a screenshot or text, such as a reply from ChatGPT Classic"), ShortcutText(ChatAction.Paste));
         bool vault = current?.IsVault == true;
@@ -281,7 +281,7 @@ public partial class MainWindow : Window
     {
         bool modal = Shade.Visibility == Visibility.Visible;
         Shell.IsEnabled = SignIn.IsEnabled = !working && !modal && !TutorialOpen;
-        Shade.IsEnabled = !working;
+        Shade.IsEnabled = !working && !TutorialOpen;
         Busy.Visibility = Vis(working);
     }
 

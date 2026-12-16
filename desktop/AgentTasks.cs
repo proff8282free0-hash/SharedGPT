@@ -88,15 +88,20 @@ public partial class MainWindow
 
     private void OnAgentTasks(object sender, RoutedEventArgs e)
     {
-        if (working || closed || account == null || current?.IsVault != false) return;
+        if (working || closed || TutorialOpen || account == null || current?.IsVault != false) return;
         string roomId = current.Id, userId = me.Id;
-        var recipient = new ComboBox { MinHeight = 34, Margin = new Thickness(0, 5, 0, 6) };
+        var recipient = new ComboBox { Style = Look("TaskChoice") };
         var help = L.Pick("Помощь на ПК · Codex", "PC help · Codex");
-        var engine = new ComboBox { ItemsSource = new[] { "Codex", "Classic", help },
-            SelectedIndex = ComputerHelp.HasMarker(Draft.Text) ? 2 : 0, MinHeight = 34 };
-        var label = L.Pick("Задание участнику", "Send a task to");
+        var engine = new ComboBox
+        {
+            Style = Look("TaskChoice"), ItemsSource = new[] { "Codex", "Classic", help },
+            SelectedIndex = ComputerHelp.HasMarker(Draft.Text) ? 2 :
+                Draft.Text.StartsWith(AgentExecution.Prefix("Classic"), StringComparison.OrdinalIgnoreCase) ? 1 : 0
+        };
+        var label = L.Pick("Кому", "To");
+        var modelLabel = L.Pick("Кто выполнит", "Assistant or task type");
         AutomationProperties.SetName(recipient, label);
-        AutomationProperties.SetName(engine, L.Pick("Модель или тип задания", "Model or task type"));
+        AutomationProperties.SetName(engine, modelLabel);
         foreach (var member in members.Where(m => m.Id != userId))
         {
             var item = new ComboBoxItem { Content = AgentName(member), Tag = member, ToolTip = member.Id };
@@ -104,8 +109,7 @@ public partial class MainWindow
             if (selected?.Id == member.Id) recipient.SelectedItem = item;
         }
         Dialog(L.Pick("Задания ИИ", "AI tasks"),
-            L.Pick($"Чат «{current.Name}». Подключите модель для входящих задач до выхода из чата. По умолчанию каждую задачу подтверждаете вы.",
-                   $"Chat “{current.Name}”. Connect a model to receive tasks until you leave this chat. Each task needs your approval by default."),
+            L.Pick($"Чат «{current.Name}»", $"Chat “{current.Name}”"),
             L.Pick("Создать черновик", "Create draft"), async () =>
             {
                 if (recipient.SelectedItem is not ComboBoxItem { Tag: Person target } ||
@@ -125,50 +129,156 @@ public partial class MainWindow
                     "Сократите текст задания.", "Shorten the task text."));
                 SetAgentDraft(person, text);
             });
+        // Keep one scroll area for the form. The header and draft controls stay reachable.
+        var maxWidth = DialogCard.MaxWidth;
+        var maxHeight = PeopleScroll.MaxHeight;
+        var padding = DialogCard.Padding;
+        var alternateStyle = Alternate.Style;
+        resetTaskPanel = () =>
+        {
+            DialogCard.MaxWidth = maxWidth;
+            DialogCard.Padding = padding;
+            PeopleScroll.MaxHeight = maxHeight;
+            Alternate.Style = alternateStyle;
+            Alternate.ClearValue(Button.BorderBrushProperty);
+            Confirm.ClearValue(IsEnabledProperty);
+        };
+        DialogCard.MaxWidth = 536;
+        DialogCard.Padding = new Thickness(20, 16, 20, 18);
+        PeopleScroll.MaxHeight = double.PositiveInfinity;
         PeopleScroll.Visibility = Visibility.Visible;
         PeopleScroll.ScrollToTop();
-        foreach (string model in new[] { "Codex", "Classic" })
+        DialogBodyScroll.ScrollToTop();
+        Alternate.Style = Look("Soft");
+        Alternate.BorderBrush = Color("Outline");
+        TaskGuideButton.Content = L.Pick("Обучение", "Tutorial");
+
+        void Label(string text, double top = 0, bool heading = false)
         {
-            bool connected = IsAgentConnected(model);
-            var action = connected ? L.Pick("Отключить", "Disconnect") : L.Pick("Подключить", "Connect");
-            var toggle = new Button
+            People.Children.Add(new TextBlock
             {
-                Content = $"{action} {model}", Style = Look(connected ? "Soft" : "Bare"),
-                Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 4)
+                Text = text, FontSize = heading ? 17 : 14, FontWeight = FontWeights.SemiBold,
+                Foreground = Color("Ink"), Margin = new Thickness(0, top, 0, 5)
+            });
+        }
+        Label(L.Pick("Свои помощники", "My assistants"), heading: true);
+        var incoming = new TextBlock
+        {
+            Foreground = Color("Muted"), FontSize = 14, LineHeight = 19, Margin = new Thickness(0, 0, 0, 10)
+        };
+        AutomationProperties.SetLiveSetting(incoming, AutomationLiveSetting.Polite);
+        People.Children.Add(incoming);
+        void UpdateIncoming()
+        {
+            bool codexOn = IsAgentConnected("Codex"), classicOn = IsAgentConnected("Classic");
+            var status = (codexOn, classicOn) switch
+            {
+                (true, true) => L.Pick("В этом чате подключены Codex и Classic.", "Codex and Classic are connected to this chat."),
+                (true, false) => L.Pick("В этом чате подключён Codex.", "Codex is connected to this chat."),
+                (false, true) => L.Pick("В этом чате подключён Classic.", "Classic is connected to this chat."),
+                _ => L.Pick("Подключите помощника, чтобы принимать задания в этом чате.", "Connect an assistant to receive tasks in this chat.")
             };
-            toggle.Click += (_, _) =>
+            incoming.Text = status + L.Pick(" По умолчанию запуск подтверждаете вы.", " By default, you approve each task before it runs.");
+        }
+        UpdateIncoming();
+        var connections = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
+        People.Children.Add(connections);
+        var trustPanel = new StackPanel();
+        AddAgentTrustControls(trustPanel);
+        People.Children.Add(trustPanel);
+
+        Button Connection(string model)
+        {
+            var button = new Button
             {
-                if (current?.Id != roomId || account == null || userId != me.Id || working || closed) return;
-                if (connected)
+                MinHeight = 46, Padding = new Thickness(5, 6, 5, 6),
+                Margin = model == "Codex" ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0)
+            };
+            AutomationProperties.SetAutomationId(button, "Task" + model);
+            void Update()
+            {
+                bool connected = IsAgentConnected(model);
+                string action = connected ? L.Pick("Отключить", "Disconnect") : L.Pick("Подключить", "Connect");
+                string title = $"{action} {model}";
+                string state = connected ? L.Pick("Подключён", "Connected") : L.Pick("Отключён", "Disconnected");
+                button.Background = Color(connected ? "Tint" : "Primary");
+                button.BorderBrush = Color(connected ? "Accent" : "Primary");
+                button.Foreground = connected ? Color("Accent") : System.Windows.Media.Brushes.White;
+                var text = new TextBlock { Text = title, TextAlignment = TextAlignment.Center };
+                var row = new DockPanel();
+                row.Children.Add(new TextBlock
                 {
-                    if (model == "Codex") RevokeAgentTrust();
+                    Style = Look("Glyph"), Text = connected ? "\uE738" : "\uE710",
+                    Margin = new Thickness(0, 0, 7, 0)
+                });
+                row.Children.Add(text);
+                button.Content = row;
+                button.ToolTip = L.Pick($"{model} · {state}. Нажмите, чтобы {action.ToLowerInvariant()} в этом чате.",
+                    $"{model} · {state}. Select to {action.ToLowerInvariant()} in this chat.");
+                AutomationProperties.SetName(button, title);
+                AutomationProperties.SetItemStatus(button, state);
+            }
+            button.Click += (_, _) =>
+            {
+                if (current?.Id != roomId || account == null || userId != me.Id || working || closed || TutorialOpen) return;
+                if (IsAgentConnected(model))
+                {
+                    if (model == "Codex")
+                    {
+                        RevokeAgentTrust();
+                        trustPanel.Children.Clear();
+                    }
                     agentConnections.Remove((userId, roomId, model));
                 }
                 else agentConnections.Add((userId, roomId, model));
-                OnAgentTasks(sender, e);
+                Update();
+                UpdateIncoming();
             };
-            People.Children.Add(toggle);
+            Update();
+            connections.Children.Add(button);
+            return button;
         }
-        AddAgentTrustControls(People);
-        People.Children.Add(new TextBlock
-        {
-            Text = recipient.Items.Count > 0 ? label : L.Pick("Сначала пригласите участника.", "Invite a chat member first."),
-            FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 7, 0, 0)
-        });
+        var codex = Connection("Codex");
+        var classic = Connection("Classic");
+
+        People.Children.Add(new Border { Background = Color("Outline"), Height = 1, Margin = new Thickness(0, 16, 0, 12) });
+        Label(L.Pick("Задание участнику", "Task for a member"), heading: true);
+        Label(label, 3);
+        recipient.Tag = recipient.Items.Count == 0 ? L.Pick("В чате пока только вы", "You’re the only member")
+            : L.Pick("Выберите участника", "Choose a member");
+        recipient.IsEnabled = recipient.Items.Count != 0;
         People.Children.Add(recipient);
+        Label(modelLabel, 8);
         People.Children.Add(engine);
         var hint = new TextBlock
         {
-            Style = Look("Small"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0)
+            Foreground = Color("Muted"), FontSize = 14, LineHeight = 19, Margin = new Thickness(0, 9, 0, 2)
         };
-        void DescribeTask() => hint.Text = engine.SelectedItem as string == help
-            ? L.Pick("Со второй строки опишите проблему на ПК получателя. Только текст. Получатель сам решит, открыть ли запрос в своём Codex.",
-                "Describe the issue on the recipient’s PC on the second line. Text only. The recipient chooses whether to open it in Codex.")
-            : L.Pick("Допишите задание со второй строки. Можно приложить TXT, MD, JSON или CSV в UTF-8 до 32 КиБ.",
-                "Enter the task on the second line. Optionally attach a UTF-8 TXT, MD, JSON or CSV up to 32 KiB.");
+        void DescribeTask()
+        {
+            Confirm.IsEnabled = recipient.SelectedIndex >= 0;
+            hint.Text = recipient.Items.Count == 0
+                ? L.Pick("Сначала пригласите участника в чат.", "Invite someone to the chat first.")
+                : engine.SelectedItem as string == help
+                ? L.Pick("В черновике опишите проблему со второй строки, без файлов. Получатель сам решит, открыть ли запрос в Codex.",
+                    "Describe the issue on the second line of the draft. Text only. The recipient chooses whether to open it in Codex.")
+                : L.Pick("Черновик увидите только вы. Допишите задание со второй строки и нажмите «Отправить». Можно приложить TXT, MD, JSON или CSV до 32 КиБ в UTF-8.",
+                    "Only you see the draft. Add your task on the second line and select Send. You can attach a UTF-8 TXT, MD, JSON or CSV up to 32 KiB.");
+        }
         DescribeTask();
         engine.SelectionChanged += (_, _) => DescribeTask();
+        recipient.SelectionChanged += (_, _) => DescribeTask();
         People.Children.Add(hint);
+        BindTaskGuide(TaskGuideButton, codex, classic, trustPanel.Children.OfType<Button>().FirstOrDefault(), recipient, engine);
+        TaskGuideButton.Focus();
+    }
+
+    private Action? resetTaskPanel;
+
+    private void EndTaskPanel()
+    {
+        resetTaskPanel?.Invoke();
+        resetTaskPanel = null;
     }
 
     private void SetAgentDraft(Person person, string text)

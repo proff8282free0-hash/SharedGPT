@@ -71,6 +71,11 @@ internal static class VoiceWhisper
     internal static Task<string> TranscribeAsync(byte[] wav, IProgress<string> progress, CancellationToken token,
         bool allowDownload = false) => Transcribe(Cache, wav, progress, token, allowDownload);
 
+    // Keep the original ten-minute allowance on short recordings. Slower CPUs can
+    // take several times the audio duration, so scale it for longer messages.
+    internal static TimeSpan RecognitionTimeout(int wavBytes) =>
+        TimeSpan.FromSeconds(Math.Max(600, 5 * VoiceWave.Duration(wavBytes).TotalSeconds));
+
     private static Task<string> Transcribe(string cache, byte[] wav, IProgress<string> progress,
         CancellationToken token, bool allowDownload) => Task.Run(async () =>
     {
@@ -94,7 +99,7 @@ internal static class VoiceWhisper
             if (cache == Cache) repair = false;
             progress.Report(L.Pick("Распознаём речь на этом компьютере…", "Transcribing on this PC…"));
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-            limit.CancelAfter(TimeSpan.FromMinutes(10));
+            limit.CancelAfter(RecognitionTimeout(wav.Length));
             return await RunAsync(cache, archive, wav, limit.Token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
