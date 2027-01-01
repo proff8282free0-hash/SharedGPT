@@ -52,6 +52,20 @@ internal static class UpdateTests
         public void Report(int value) => callback(value);
     }
 
+    private sealed class Interrupted(byte[] bytes, Action? interrupt = null) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) =>
+            ValueTask.FromResult(ReadPart(buffer.Span));
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
+            Task.FromResult(ReadPart(buffer.AsSpan(offset, count)));
+        private int ReadPart(Span<byte> buffer)
+        {
+            if (Position == 0) return base.Read(buffer[..8]);
+            interrupt?.Invoke();
+            throw new IOException("Interrupted test download.");
+        }
+    }
+
     public static async Task Main()
     {
         string cache = Directory.CreateTempSubdirectory("SharedGPT-UpdateTests-").FullName;
@@ -73,8 +87,14 @@ internal static class UpdateTests
             return JsonSerializer.SerializeToUtf8Bytes(new { payload, signature });
         }
         Task<UpdateInfo?> Check() => client.CheckAsync(default);
-        mock.Replies.Enqueue((Manifest, new HttpResponseMessage(HttpStatusCode.NotFound)));
-        Assert(await Check() == null);
+        async Task Missing(string url, Func<Task> run)
+        {
+            mock.Replies.Enqueue((url, new HttpResponseMessage(HttpStatusCode.NotFound)));
+            try { await run(); }
+            catch (HttpRequestException ex) { Assert(ex.StatusCode == HttpStatusCode.NotFound); return; }
+            throw new Exception("Missing release asset reported as available.");
+        }
+        await Missing(Manifest, Check);
         foreach (var old in new[] { "1.4.1", "1.5.0" })
         {
             mock.Add(Manifest, Sign(old));
@@ -116,6 +136,17 @@ internal static class UpdateTests
         var report = new ProgressSink(progress.Add);
         Task<string> DownloadPackage() => client.DownloadAsync(next, report, default);
         await Reject<InvalidDataException>(() => client.DownloadAsync(next with { Size = 1 }, report, default));
+        await Missing(Download, DownloadPackage);
+        mock.Replies.Enqueue((Download, new HttpResponseMessage { Content = new StreamContent(new Interrupted(bytes)) }));
+        await Reject<HttpRequestException>(DownloadPackage);
+        using var interrupted = new CancellationTokenSource();
+        mock.Replies.Enqueue((Download, new HttpResponseMessage
+        {
+            Content = new StreamContent(new Interrupted(bytes, interrupted.Cancel))
+        }));
+        await Reject<OperationCanceledException>(() => client.DownloadAsync(next, report, interrupted.Token));
+        Assert(interrupted.IsCancellationRequested);
+        Assert(!Directory.EnumerateFileSystemEntries(cache).Any());
         mock.Add(Download, bytes[..^1]);
         await Reject<InvalidDataException>(DownloadPackage);
         mock.Add(Download, new byte[bytes.Length]);

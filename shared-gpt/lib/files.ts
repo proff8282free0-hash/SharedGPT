@@ -9,6 +9,9 @@ export const partSize = 5 * 1024 * 1024;
 const maxSize = 4 * 1024 ** 3;
 const lifetime = 60 * 60 * 1000;
 const maxPending = 4;
+// Six independent 5 MiB requests overlap slow uploads. Existing clients
+// clamp this hint to their own limit. Enforce it in claimPart as well.
+const parallelParts = 6;
 const leaseTime = 120_000;
 const busy = "Загрузка уже обрабатывается. Повторите попытку.";
 const conflict = "Этот запрос уже используется для другого сообщения.";
@@ -114,7 +117,7 @@ export async function start(me: Person, input: Record<string, unknown>, source: 
       .bind(me.id, requestId).first<{ id: string; signature: string }>();
     if (pending) {
       if (pending.signature !== signature) throw new ApiError(409, conflict);
-      return { uploadId: pending.id, partSize };
+      return { uploadId: pending.id, partSize, parallelParts };
     }
     const sent = await db.prepare("SELECT * FROM messages WHERE sender_id=? AND request_id=?")
       .bind(me.id, requestId).first<MessageRow>();
@@ -151,7 +154,7 @@ export async function start(me: Person, input: Record<string, unknown>, source: 
     if (!saved) await remote.abort();
     throw error;
   }
-  if (created) return { uploadId, partSize };
+  if (created) return { uploadId, partSize, parallelParts };
   await remote.abort();
   const concurrent = await replay();
   if (concurrent) return concurrent;
@@ -167,33 +170,73 @@ async function completed(me: Person, uploadId: string, source: Source) {
   return row ? { message: message(row) } : null;
 }
 
-// Serialize only this upload. A unique lease fences late writes after a worker restart.
-async function claim(me: Person, uploadId: string, operation: "part" | "complete", source: Source) {
+// Completion remains exclusive while any of the individual part leases is live.
+async function claim(me: Person, uploadId: string, source: Source) {
   const now = Date.now();
   return database().prepare(
     "UPDATE uploads SET lease=?,lease_until=? WHERE id=? AND owner=? AND source=? AND lease_until<=? AND expires>? " +
     "AND EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.owner) " +
     "AND (recipient IS NULL OR EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.recipient)) " +
     "RETURNING *"
-  ).bind(operation + ":" + crypto.randomUUID(), now + leaseTime, uploadId, me.id, source, now, now).first<Upload>();
+  ).bind("complete:" + crypto.randomUUID(), now + leaseTime, uploadId, me.id, source, now, now).first<Upload>();
 }
 
 async function unavailable(me: Person, uploadId: string, source: Source): Promise<never> {
-  const row = await database().prepare("SELECT 1 FROM uploads WHERE id=? AND owner=? AND source=? AND expires>? AND lease_until>?")
-    .bind(uploadId, me.id, source, Date.now(), Date.now()).first();
+  // A contending request may have released its lease since the failed claim.
+  const row = await database().prepare(
+    "SELECT 1 FROM uploads WHERE id=? AND owner=? AND source=? AND expires>? " +
+    "AND EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.owner) " +
+    "AND (recipient IS NULL OR EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.recipient))"
+  ).bind(uploadId, me.id, source, Date.now()).first();
   if (row) throw new ApiError(409, busy);
   throw new ApiError(404, missing);
 }
 
-async function release(row: Upload, progressed = false) {
+// One atomic UPDATE grants a bounded set of independent part leases. Keep the
+// existing part: prefix so abort, expiry cleanup and older workers all respect
+// the same lock. Plain legacy part UUIDs and complete/discard stay exclusive.
+// Values are "expiry-ms:random-uuid". No client value becomes SQL or a JSON key.
+async function claimPart(me: Person, uploadId: string, part: number, source: Source) {
+  lengthFor(maxSize, part);
+  const now = Date.now();
+  const path = "$.p" + part;
+  const token = (now + leaseTime) + ":" + crypto.randomUUID();
+  const row = await database().prepare(
+    "WITH active AS MATERIALIZED (" +
+      "SELECT json_group_object(j.key, j.value) AS locks, COUNT(*) AS n FROM uploads u, " +
+      "json_each(CASE WHEN substr(u.lease,1,6)='part:{' THEN substr(u.lease,6) ELSE '{}' END) j " +
+      "WHERE u.id=? AND CAST(j.value AS INTEGER)>?) " +
+    "UPDATE uploads SET lease='part:' || json_set((SELECT locks FROM active),?,?), " +
+      "lease_until=MAX(lease_until,?) " +
+    "WHERE id=? AND owner=? AND source=? AND expires>? " +
+      "AND (lease_until<=? OR substr(lease,1,6)='part:{') " +
+      "AND (SELECT n FROM active)<? AND json_extract((SELECT locks FROM active),?) IS NULL " +
+      "AND EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.owner) " +
+      "AND (recipient IS NULL OR EXISTS (SELECT 1 FROM members WHERE members.room_id=uploads.room_id AND user_id=uploads.recipient)) " +
+      // Check replay in the lock acquisition. The claimed part cannot be
+      // changed by a different lane between this read and the R2 write.
+      "RETURNING *, (SELECT digest FROM upload_parts WHERE upload_id=? AND part=?) AS prior_digest"
+  ).bind(uploadId, now, path, token, now + leaseTime, uploadId, me.id, source, now, now, parallelParts, path,
+    uploadId, part).first<Upload & { prior_digest: string | null }>();
+  if (!row) return unavailable(me, uploadId, source);
+  return { row, path, token };
+}
+
+// Guard against a concurrent abort or a replacement lease. Never restore an
+// earlier snapshot of the other lanes, even when this particular part failed.
+const partOwned = "CASE WHEN substr(lease,1,6)='part:{' THEN json_extract(substr(lease,6),?) END=?";
+async function releasePart(uploadId: string, path: string, token: string, progressed: boolean) {
   await database().prepare(
-    "UPDATE uploads SET lease=NULL,lease_until=0,expires=COALESCE(?,expires) WHERE id=? AND lease=?"
-  ).bind(progressed ? Date.now() + lifetime : null, row.id, row.lease).run();
+    "WITH remaining AS MATERIALIZED (" +
+      "SELECT json_remove(substr(lease,6),?) AS locks FROM uploads WHERE id=? AND " + partOwned + ") " +
+    "UPDATE uploads SET lease=(SELECT CASE WHEN locks<>'{}' THEN 'part:' || locks END FROM remaining), " +
+      "lease_until=COALESCE((SELECT MAX(CAST(j.value AS INTEGER)) FROM remaining, json_each(remaining.locks) j),0), " +
+      "expires=COALESCE(?,expires) WHERE id=? AND EXISTS (SELECT 1 FROM remaining)"
+  ).bind(path, uploadId, path, token, progressed ? Date.now() + lifetime : null, uploadId).run();
 }
 
 export async function putPart(me: Person, uploadId: string, part: number, bytes: Uint8Array<ArrayBuffer>, source: Source = "chat") {
-  const row = await claim(me, uploadId, "part", source);
-  if (!row) return unavailable(me, uploadId, source);
+  const { row, path, token } = await claimPart(me, uploadId, part, source);
   const db = database();
   let progressed = false;
   try {
@@ -204,18 +247,20 @@ export async function putPart(me: Person, uploadId: string, part: number, bytes:
       throw new ApiError(bytes.length > expected ? 413 : 400, "Размер части не совпадает с заявленным.");
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const fingerprint = btoa(String.fromCharCode(...digest));
-    const existing = await db.prepare("SELECT digest FROM upload_parts WHERE upload_id=? AND part=?")
-      .bind(row.id, part).first<string>("digest");
-    if (existing !== null) {
-      if (existing !== fingerprint) throw new ApiError(409, "Эта часть уже загружена с другими данными.");
+    if (row.prior_digest !== null) {
+      if (row.prior_digest !== fingerprint) throw new ApiError(409, "Эта часть уже загружена с другими данными.");
       return { ok: true };
     }
 
-    const { etag } = await resume(row).uploadPart(part, bytes);
+    const { etag } = await resume(row).uploadPart(part, bytes).catch(async (error) => {
+      if (!await db.prepare("SELECT 1 FROM uploads WHERE id=? AND " + partOwned).bind(row.id, path, token).first())
+        return unavailable(me, uploadId, source);
+      throw error;
+    });
     const saved = await db.prepare(
-      "INSERT INTO upload_parts (upload_id,part,digest,etag) SELECT id,?,?,? FROM uploads WHERE id=? AND lease=? " +
+      "INSERT INTO upload_parts (upload_id,part,digest,etag) SELECT id,?,?,? FROM uploads WHERE id=? AND " + partOwned + " " +
       "AND EXISTS (SELECT 1 FROM rooms WHERE id=uploads.room_id AND settings_version=?) RETURNING part"
-    ).bind(part, fingerprint, etag, row.id, row.lease, room.version).first();
+    ).bind(part, fingerprint, etag, row.id, path, token, room.version).first();
     if (!saved) {
       if ((await readRoom(row.room_id, me.id)).version !== room.version) throw changed();
       throw new ApiError(409, busy);
@@ -223,12 +268,12 @@ export async function putPart(me: Person, uploadId: string, part: number, bytes:
     progressed = true;
     return { ok: true };
   } finally {
-    await release(row, progressed);
+    await releasePart(row.id, path, token, progressed);
   }
 }
 
 export async function complete(me: Person, uploadId: string, source: Source = "chat") {
-  const row = await claim(me, uploadId, "complete", source);
+  const row = await claim(me, uploadId, source);
   if (!row) return (await completed(me, uploadId, source)) ?? unavailable(me, uploadId, source);
 
   const db = database();
@@ -265,7 +310,8 @@ export async function complete(me: Person, uploadId: string, source: Source = "c
     published = true;
     return { message: message(sent) };
   } finally {
-    if (!published) await release(row);
+    if (!published) await db.prepare("UPDATE uploads SET lease=NULL,lease_until=0 WHERE id=? AND lease=?")
+      .bind(row.id, row.lease).run();
   }
 }
 

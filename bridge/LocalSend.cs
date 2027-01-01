@@ -44,6 +44,12 @@ internal static partial class Bridge
             {
                 try { job.Result = SendFromDisk(http, session, token, path, args, job); }
                 catch (Problem e) { job.Failure = e.Message; }
+                catch (OperationCanceledException)
+                {
+                    job.Failure = L.Pick("Сервер не ответил вовремя. Подтверждено частей " + job.Part + " из " + job.Count +
+                        ". При повторе сохраните requestId.", "The server timed out. Parts confirmed " + job.Part + " of " +
+                        job.Count + ". Reuse the same requestId when retrying.");
+                }
                 catch { job.Failure = L.Pick("Не удалось передать файл. Проверьте путь и соединение. При повторе сохраните requestId.", "The transfer failed. Check the file path and connection. Reuse the same requestId when retrying."); }
             });
             job.Worker.IsBackground = true;
@@ -96,7 +102,7 @@ internal static partial class Bridge
             if (!Confirm(Describe(me), Describe(room), to, path, size, text))
                 throw new Problem(L.Pick("Отправка не подтверждена владельцем. Не повторяйте её без новой просьбы.", "The owner did not approve this transfer. Do not retry unless they ask again."));
             job.State = "uploading";
-            var started = Post(http, session, new { action = "assistantTransfer", transfer = new {
+            var started = PostTransfer(http, session, new { action = "assistantTransfer", transfer = new {
                 action = "start", roomId, recipientId, requestId = args["requestId"], text, name = Path.GetFileName(path), size
             } }, token);
             if (started.ContainsKey("message")) return started;
@@ -115,21 +121,11 @@ internal static partial class Bridge
                     if (read == 0) throw new EndOfStreamException();
                     offset += read;
                 }
-                for (int retry = 0;; retry++)
-                {
-                    try
-                    {
-                        var reply = Post(http, session, buffer, token, uploadId, index);
-                        if (!true.Equals(Get(reply, "ok"))) throw Invalid();
-                        break;
-                    }
-                    catch (HttpRequestException) { if (retry >= 2) throw; }
-                    catch (OperationCanceledException) { if (retry >= 2) throw; }
-                    Thread.Sleep(500 * (retry + 1));
-                }
+                var reply = PostTransfer(http, session, buffer, token, uploadId, index);
+                if (!true.Equals(Get(reply, "ok"))) throw Invalid();
                 job.Part = index;
             }
-            return Post(http, session, new { action = "assistantTransfer", transfer = new { action = "complete", uploadId } }, token);
+            return PostTransfer(http, session, new { action = "assistantTransfer", transfer = new { action = "complete", uploadId } }, token);
         }
     }
 

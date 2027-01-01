@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.IO;
 using System.Windows.Threading;
 using System.Windows.Input;
+using SearchButton = System.Windows.Controls.Button;
 
 namespace SharedChat;
 
@@ -80,6 +81,61 @@ class Smoke
 
 public partial class MainWindow
 {
+    private void CheckLocalSearch()
+    {
+        var room = current!;
+        var draft = Draft.Text;
+        Draft.Text = "Не отправлять";
+        var chord = preferences.Shortcuts[ChatAction.Paste];
+        try
+        {
+            preferences.Shortcuts[ChatAction.Paste] = new KeyChord(Key.F, ModifierKeys.Control);
+            if (SearchKeyAvailable(Key.F)) throw new Exception("Search overrides custom key");
+        }
+        finally { preferences.Shortcuts[ChatAction.Paste] = chord; }
+        ChatFilter.Text = $"  {room.Name.ToUpperInvariant()}  ";
+        if (!Rooms.Children.OfType<SearchButton>().Any(b => b.Visibility == Visibility.Visible && b.Tag as string == room.Name))
+            throw new Exception("Case insensitive room filter");
+        Room[] original = chats;
+        var synthetic = new Room(Guid.NewGuid().ToString(), "Other hidden entry", me.Id);
+        chats = [.. original, synthetic];
+        RenderRooms();
+        var hiddenRoom = Rooms.Children.OfType<SearchButton>().Single(b => b.Tag as string == synthetic.Name);
+        hiddenRoom.RaiseEvent(new RoutedEventArgs(SearchButton.ClickEvent));
+        if (hiddenRoom.Visibility == Visibility.Visible || working || current != room)
+            throw new Exception("Hidden chat opened");
+        ChatFilter.Clear();
+        chats = original;
+        RenderRooms();
+        hiddenRoom.RaiseEvent(new RoutedEventArgs(SearchButton.ClickEvent));
+        if (working || current != room) throw new Exception("Stale chat opened");
+        ChatFilter.Text = Guid.NewGuid().ToString();
+        if (FilterEmpty.Visibility != Visibility.Visible || current != room ||
+            Rooms.Children.OfType<SearchButton>().Any(b => b.Visibility == Visibility.Visible))
+            throw new Exception("Empty chat filter changed active room");
+        ChatFilter.Clear();
+        SearchButton[] Results() => People.Children.OfType<SearchButton>().ToArray();
+        var hidden = messages[0] with { Id = "foreign", SenderId = "other", RecipientId = "another", Text = "NeverShowMe" };
+        messages.Add(hidden);
+        try
+        {
+            FindInChat.RaiseEvent(new RoutedEventArgs(SearchButton.ClickEvent));
+            Entry.Text = "nevershowme";
+            if (Shade.Visibility != Visibility.Visible || Results().Length != 0 || !DialogTitle.Text.Contains("Поиск") ||
+                People.Children.OfType<System.Windows.Controls.TextBlock>().Single().Text != "Совпадений нет.")
+                throw new Exception("Private search visibility");
+            Entry.Text = "ПРИВЕТ";
+            var stale = Results().Single();
+            Entry.Text = "  ОТЧЁТ.XLS ";
+            stale.RaiseEvent(new RoutedEventArgs(SearchButton.ClickEvent));
+            if (Shade.Visibility != Visibility.Visible) throw new Exception("Stale search result opened");
+            Results().Single().RaiseEvent(new RoutedEventArgs(SearchButton.ClickEvent));
+            if (Shade.Visibility != Visibility.Collapsed || Draft.Text != "Не отправлять" || current != room) throw new Exception("Search lost draft");
+        }
+        finally { messages.Remove(hidden); Draft.Text = draft; }
+        Console.WriteLine("OK room filter, search text, filenames, draft, private visibility, stale result, shortcut precedence");
+    }
+
     private static async Task CheckClipboardDecoding()
     {
         static async Task<byte[]> Pixels(DataObject data)
@@ -159,6 +215,19 @@ public partial class MainWindow
         await PasteDraft(() => image);
         if (attachment != existing || Draft.Text != ScreenshotCaption) throw new Exception("file silently replaced");
         Detach(this, new RoutedEventArgs());
+        var unconfirmed = new Outgoing(current!.Id, receiver.Id, Draft.Text.Trim(), null, Guid.NewGuid());
+        retry = unconfirmed;
+        await PasteDraft(() => image);
+        if (attachment != null || retry != unconfirmed || Draft.Text != ScreenshotCaption)
+            throw new Exception("paste overwrote the pending text retry");
+        Draft.Text += "!";
+        await PasteDraft(() => image);
+        if (attachment?.Preview == null || retry != unconfirmed) throw new Exception("new caption or retry lost");
+        Detach(this, new RoutedEventArgs());
+        if (retry != unconfirmed) throw new Exception("detach forgot the text request");
+        Draft.Text = ScreenshotCaption;
+        retry = null;
+        Console.WriteLine("PASS Paste and detach preserve unconfirmed text request, new caption allowed");
         await PasteDraft(() => image);
         if (attachment is not { Preview: not null, PixelWidth: 320, PixelHeight: 180 } first ||
             Draft.Text != ScreenshotCaption || ScreenshotStrip.Visibility != Visibility.Visible ||
@@ -259,9 +328,142 @@ public partial class MainWindow
         Click(Alternate);
         if (Draft.Text != AgentExecution.Prefix("Classic") + "\r\n" + request || selected?.Id != target)
             throw new Exception("Cancel changed task draft");
+        foreach (var (index, tag) in new[] { (3, "/check"), (4, "/apply"), (5, "/setup") })
+        {
+            Draft.Text = index == 5 ? request : "Вход/notes.txt -> Архив/notes.txt";
+            OnAgentTasks(this, new RoutedEventArgs());
+            taskControls!.Engine.SelectedIndex = index;
+            if (index == 4) snapshot("trusted-draft" + lang);
+            await confirmAction!();
+            ValidateAgentDraft(Draft.Text);
+            if (selected?.Id != target || !Draft.Text.StartsWith("[SharedGPT:Codex]\r\n" + tag + "\r\n") || messages.Count != count)
+                throw new Exception("Invalid action draft");
+            var preserve = Draft.Text;
+            OnAgentTasks(this, new RoutedEventArgs());
+            if (taskControls!.Engine.SelectedIndex != index) throw new Exception("Action mode lost on reopen");
+            taskControls.Engine.SelectedIndex = 0;
+            try { await confirmAction!(); throw new Exception("Action draft converted into a normal task"); }
+            catch (ChatError) { }
+            if (Draft.Text != preserve) throw new Exception("Action text changed");
+            Dismiss();
+        }
         (Draft.Text, selected, attachment, retry) = last;
         DisplayRecipient();
         Console.WriteLine($"OK AI tasks panel {L.Pick("RU", "EN")}: independent connections, draft, recipient, dialog reset, no sends");
+    }
+
+    private async Task CheckSavedCopy(ChatService sender, string folder)
+    {
+        var client = account!;
+        var roomId = current!.Id;
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true))
+        using (var output = new StreamWriter(zip.CreateEntry("hello.txt").Open())) output.WriteLine("SharedGPT");
+        var bytes = buffer.ToArray();
+        var msg = await sender.Send(new SendRequest(roomId, me.Id, "Архив с материалами",
+            new FileData("Материалы.zip", bytes), Guid.NewGuid()));
+        await Refresh();
+        var message = messages.Single(m => m.Id == msg.Id);
+        var file = message.File!;
+        var savedPath = Path.Combine(folder, "Моя копия (1).zip");
+        var index = downloadedFiles!;
+        SearchButton? Action(string id)
+        {
+            var bubble = Feed.Children.OfType<System.Windows.Controls.Border>().Single(b => b.Tag as string == message.Id);
+            var body = (System.Windows.Controls.StackPanel)bubble.Child;
+            return body.Children.OfType<SearchButton>()
+                .Concat(body.Children.OfType<System.Windows.Controls.WrapPanel>().SelectMany(p => p.Children.OfType<SearchButton>()))
+                .SingleOrDefault(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == id);
+        }
+        void Assert(bool condition, string detail) { if (!condition) throw new Exception("Saved attachment: " + detail); }
+        async Task Click(SearchButton button)
+        {
+            openedForCheck = null;
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            for (int i = 0; working && i < 250; i++) await Task.Delay(20);
+            Assert(!working, "click did not complete");
+        }
+        Assert(Action("DownloadFile") != null && Action("OpenDownloadedFile") == null, "before saving");
+        Assert(!CanOpenCopy(file, savedPath + ".exe") && !CanOpenCopy(file with { Name = "x.exe" }, "x.exe") &&
+            !CanOpenCopy(file with { Name = "x.lnk" }, "x.lnk") && !CanOpenCopy(file, "x.txt") &&
+            CanOpenCopy(file with { Name = "x.txt" }, "report.TXT"), "file type and extension rules");
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            try { await client.SaveAttachment(file, savedPath, _ => { }, cancelled.Token); throw new Exception("canceled save succeeded"); }
+            catch (OperationCanceledException) { }
+            Assert(!File.Exists(savedPath) && index.Find(roomId, message.Id, file.Id) == null, "cancel left a copy");
+        }
+        await SaveCopy(client, roomId, message, savedPath);
+        HideNotice(null, EventArgs.Empty);
+        var entry = index.Find(roomId, message.Id, file.Id)!;
+        Assert(openedForCheck == null && entry.Path == savedPath && entry.Sha256 == Convert.ToHexString(SHA256.HashData(bytes)) &&
+            entry.Size == bytes.Length && File.ReadAllBytes(savedPath).SequenceEqual(bytes), "saved bytes or auto-open");
+        Assert(index.Find(roomId + "other", message.Id, file.Id) == null &&
+            index.Find(roomId, message.Id + "other", file.Id) == null &&
+            index.Find(roomId, message.Id, file.Id + "other") == null &&
+            new DownloadedFileIndex(msg.SenderId).Find(roomId, message.Id, file.Id) == null, "wrong account or message");
+        var stale = Action("OpenDownloadedFile")!;
+        downloadedFiles = new DownloadedFileIndex(me.Id);
+        Assert(downloadedFiles.Find(roomId, message.Id, file.Id) == entry, "reload after restart");
+        RenderFeed(true);
+        await Click(stale);
+        Assert(openedForCheck == null, "stale button");
+        HideNotice(null, EventArgs.Empty);
+        var open = Action("OpenDownloadedFile")!;
+        Assert(Action("DownloadFile") == null && Action("DownloadAgain") != null, "post-save actions");
+        await Click(open);
+        Assert(openedForCheck is { UseShellExecute: true, Verb: "open" } && openedForCheck.FileName == savedPath &&
+            openedForCheck.Arguments == "", "shell open target");
+        await Click(Action("RevealDownload")!);
+        Assert(openedForCheck is { UseShellExecute: false } && Path.GetFileName(openedForCheck.FileName) == "explorer.exe"
+            && openedForCheck.Arguments == "/select,\"" + savedPath + "\"", "Explorer target");
+
+        async Task Frame(int width, int height, string key)
+        {
+            var view = (FrameworkElement)Content;
+            view.Measure(new Size(width, height));
+            view.Arrange(new Rect(0, 0, width, height));
+            view.UpdateLayout();
+            Scroller.ScrollToEnd();
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            view.UpdateLayout();
+            foreach (var id in new[] { "OpenDownloadedFile", "RevealDownload", "DownloadAgain" })
+            {
+                var b = Action(id)!;
+                var origin = b.TransformToAncestor(view).Transform(new Point(0, 0));
+                Assert(b.ActualWidth > 35 && b.ActualHeight >= 24 && origin.X >= 0 && origin.Y >= 0 &&
+                    origin.X + b.ActualWidth <= width + 1 && origin.Y + b.ActualHeight <= height + 1, "offscreen " + id + " " + key);
+            }
+            var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            image.Render(view);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using var stream = File.Create(Path.Combine(AppContext.BaseDirectory, "saved-" + key + ".png"));
+            png.Save(stream);
+        }
+        await Frame(1034, 670, "ru");
+        await Frame(720, 450, "min-ru");
+        L.English = true;
+        try
+        {
+            ApplyLanguage(); ApplyLabels(); RefreshShortcutLabels(); RenderRooms(); DisplayRecipient(); RenderFeed(true);
+            Assert(System.Windows.Automation.AutomationProperties.GetName(Action("OpenDownloadedFile")!).Contains("Open file"), "English action");
+            await Frame(720, 450, "min-en");
+        }
+        finally { L.English = false; ApplyLanguage(); ApplyLabels(); RefreshShortcutLabels(); RenderRooms(); DisplayRecipient(); RenderFeed(true); }
+        var modified = bytes.ToArray();
+        modified[0] ^= 0x7f;
+        await File.WriteAllBytesAsync(savedPath, modified);
+        await Click(Action("OpenDownloadedFile")!);
+        Assert(openedForCheck == null && Action("DownloadFile") != null &&
+            new DownloadedFileIndex(me.Id).Find(roomId, message.Id, file.Id) == null, "same-size replacement");
+        await SaveCopy(client, roomId, message, savedPath);
+        File.Delete(savedPath);
+        await Click(Action("RevealDownload")!);
+        Assert(openedForCheck == null && Action("DownloadFile") != null && Action("RevealDownload") == null, "deleted local copy");
+        HideNotice(null, EventArgs.Empty);
+        Console.WriteLine("OK downloaded ZIP, actual saved bytes, DPAPI reload, open/reveal targets (launch intercepted), cancellation, account, stale card, same-size replacement and deletion, RU/EN 720px");
     }
 
     public async Task Check(int port)
@@ -301,14 +503,21 @@ public partial class MainWindow
 
         Snapshot("sign-in");
         CheckTutorial(name => Snapshot(name));
+        await CheckTransferDisplay(name => Snapshot(name));
         StartUpdateChecks();
         string version = UpdateSmoke.Current.ToString();
         if (SignInUpdates.Content?.ToString() != "Обновления · " + version ||
             ShellUpdates.Content?.ToString() != SignInUpdates.Content?.ToString())
             throw new Exception("missing update entry");
+        UpdateSmoke.Failure = new HttpRequestException("private URL", null, System.Net.HttpStatusCode.NotFound);
+        await CheckUpdates(true);
+        if (!DialogInfo.Text.Contains(MissingUpdate) || DialogInfo.Text.Contains("private URL") || confirmAction != null)
+            throw new Exception("missing update manifest shown as no updates");
+        Dismiss();
         UpdateSmoke.Failure = new HttpRequestException("private URL");
         await CheckUpdates(true);
-        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("личные задания в Codex и Classic") || !DialogInfo.Text.Contains("Перетащите файл") ||
+        if (!DialogTitle.Text.Contains(version) || !DialogInfo.Text.Contains("загрузка продолжится автоматически") ||
+            !DialogInfo.Text.Contains("Поиск по списку чатов") || !DialogInfo.Text.Contains("проверить перед отправкой") ||
             DialogInfo.Text.Contains("private URL") || confirmAction != null)
             throw new Exception("offline release notes or update error");
         var choice = (System.Windows.Controls.CheckBox)People.Children[0];
@@ -372,7 +581,8 @@ public partial class MainWindow
                 if (english.updateTimer.IsEnabled) throw new Exception("lost update preference");
                 await english.CheckUpdates(true);
                 if (english.Confirm.Content?.ToString() != "Update" || !english.DialogInfo.Text.Contains("New feature") ||
-                    !english.DialogInfo.Text.Contains("Codex or Classic") || !english.DialogInfo.Text.Contains("Drop a file") || english.DialogInfo.Text.Contains("Новая функция"))
+                    !english.DialogInfo.Text.Contains("Uploads resume automatically") ||
+                    !english.DialogInfo.Text.Contains("Search your chats") || !english.DialogInfo.Text.Contains("Review private replies") || english.DialogInfo.Text.Contains("Новая функция"))
                     throw new Exception("English release notes");
                 Snapshot("updates-en", english);
                 english.Dismiss();
@@ -391,6 +601,7 @@ public partial class MainWindow
         Dismiss();
         Console.WriteLine("OK isolated English window, localized service errors, RU/EN language controls and restoration");
         ComputerHelpChecks.Run();
+        CheckTaskInboxDirections();
         MessageActionChecks.Run();
         LocalReports.Check();
         TaskStatusChecks.Run();
@@ -482,6 +693,7 @@ public partial class MainWindow
         savedSettings.Shortcuts[ChatAction.Send] = savedSettings.Shortcuts[ChatAction.Voice];
         if (savedSettings.Valid()) throw new Exception("duplicate shortcut accepted");
         new ClientSettings().Save();
+        await SettingsWindow.CheckCodexDiagnostics(this, preferences);
         CheckThemePreview();
         Console.WriteLine("OK room controls, voice WAV, agent tasks, settings and shortcut collisions");
         await CheckClipboardDecoding();
@@ -548,9 +760,25 @@ public partial class MainWindow
         if (history.Messages.Length != 2 || history.Messages[1].RecipientId != bobId) throw new Exception("history failed");
         if (!(await bob.Download(history.Messages[1].File!.Id)).Data.SequenceEqual(data)) throw new Exception("wrong file bytes");
         Snapshot("conversation");
+        CheckLocalSearch();
+        var offlineGrant = new AgentTrustSession(room.Id, me.Id, bobId, 0);
+        agentTrust = offlineGrant;
+        ConnectionLost(true);
+        ConnectionLost(true);
+        if (!offlineGrant.Revoked || agentTrust != null || !ConnectionStatus.Text.Contains("отключён"))
+            throw new Exception("Offline permission revocation");
+        if (ReconnectBanner.Visibility != Visibility.Visible || string.IsNullOrEmpty(ConnectionStatus.Text)) throw new Exception("Offline banner");
+        await Refresh();
+        if (ReconnectBanner.Visibility != Visibility.Collapsed || lost || connectionRevoked || agentTrust != null || (await bob.Read(room.Id)).Messages.Length != 2)
+            throw new Exception("Connection recovery or search side effect");
+        Console.WriteLine("OK offline indicator cleared on successful loopback refresh, no messages sent by search");
         await CheckFileDrop(bobId, name => Snapshot(name));
         CheckTutorial(name => Snapshot(name));
         await CheckTaskPanel(bobId, name => Snapshot(name));
+        CheckDuoPanel(name => Snapshot(name));
+        CheckDuoNote(name => Snapshot(name));
+        CheckTrustedPanel(name => Snapshot(name));
+        CheckSetupChecklist();
         await CheckRoomWallpaper(name => Snapshot(name));
         var surface = (SolidColorBrush)Color("Surface");
         var originalSurface = surface.Color;
@@ -563,10 +791,15 @@ public partial class MainWindow
         {
             ApplyLanguage();
             ApplyLabels();
+            RefreshShortcutLabels();
             DisplayRecipient();
             await CheckFileDrop(bobId, name => Snapshot(name));
             CheckTutorial(name => Snapshot(name));
             await CheckTaskPanel(bobId, name => Snapshot(name));
+            CheckDuoPanel(name => Snapshot(name));
+            CheckDuoNote(name => Snapshot(name));
+            CheckTrustedPanel(name => Snapshot(name));
+            CheckSetupChecklist();
             WallpaperClick(this, new RoutedEventArgs());
             if (DialogTitle.Text != "My background" || Confirm.Content?.ToString() != "Save")
                 throw new Exception("English wallpaper picker");
@@ -578,6 +811,7 @@ public partial class MainWindow
             L.English = false;
             ApplyLanguage();
             ApplyLabels();
+            RefreshShortcutLabels();
             DisplayRecipient();
         }
         if (surface.Color == originalSurface) throw new Exception("old theme brush did not update");
@@ -650,6 +884,7 @@ public partial class MainWindow
                 !File.ReadAllBytes(destination).SequenceEqual(payload) || folder.GetFiles("*.partial").Length != 0)
                 throw new Exception("two-part file invalid");
             Console.WriteLine("OK 5 MiB + 131071 bytes, private upload, cancellation, retry, progress, atomic download, byte equality");
+            await CheckSavedCopy(bob, folder.FullName);
             var observer = new ChatService(await SignIn("C"));
             await observer.Join(ticket);
             int publicCount = (await observer.Read(room.Id)).Messages.Length;
@@ -738,6 +973,8 @@ public partial class MainWindow
             await CheckMessageActions(bob, observer, bobId);
             await CheckTaskStatusExchange(bob, observer, bobId, name => Snapshot(name));
             await CheckPeers(http, port, testSender, bob, bobId, observer, name => Snapshot(name));
+            await CheckDuoExchange(bob, observer, name => Snapshot(name));
+            await CheckLocalTrust(bob, observer, name => Snapshot(name));
             Console.WriteLine("OK private voice delivery, caption, bytes and access control");
             foreach (var bad in new[] { "", "  ", "@all", " @all ", "@ALL" })
             {

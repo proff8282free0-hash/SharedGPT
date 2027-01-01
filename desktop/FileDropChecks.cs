@@ -6,6 +6,36 @@ namespace SharedChat;
 
 public partial class MainWindow
 {
+    private static void CheckTransferResponses(LocalFile file)
+    {
+        static void Reject(Action check)
+        {
+            try { check(); }
+            catch (ChatError error) when (!error.Transient) { return; }
+            throw new Exception("Invalid transfer response accepted");
+        }
+        var outgoing = new Outgoing("room", "peer", "caption", file, Guid.NewGuid());
+        var attachment = new Attachment(Guid.NewGuid().ToString(), file.Name, file.Size);
+        var sent = new ChatMessage("id", "owner", "peer", outgoing.Text, 1, attachment, "chat");
+        ChatService.RequireTransferReceipt(sent, outgoing, false, "owner");
+        ChatService.RequireTransferReceipt(sent with { Source = "ai", File = null }, outgoing with { File = null }, true, null);
+        foreach (var invalid in new ChatMessage?[]
+        {
+            null, sent with { Id = "" }, sent with { SenderId = "other" }, sent with { RecipientId = null },
+            sent with { Source = "ai" }, sent with { Text = "" }, sent with { File = null },
+            sent with { File = attachment with { Name = "wrong" } }, sent with { File = attachment with { Size = file.Size + 1 } },
+            sent with { File = attachment with { Id = "" } }
+        }) Reject(() => ChatService.RequireTransferReceipt(invalid, outgoing, false, "owner"));
+        Reject(() => ChatService.RequireTransferReceipt(sent, outgoing, false, "owner", attachment.Id));
+        Reject(() => ChatService.RequireTransferReceipt(sent, outgoing with { File = null }, false, "owner"));
+        var downloaded = new FileData(file.Name, "sample"u8.ToArray());
+        ChatService.RequireLegacyFile(attachment, downloaded);
+        Reject(() => ChatService.RequireLegacyFile(attachment, downloaded with { Name = "other" }));
+        Reject(() => ChatService.RequireLegacyFile(attachment, downloaded with { Data = [] }));
+        Reject(() => ChatService.RequireLegacyFile(attachment, null));
+        Console.WriteLine("OK upload receipts, Classic source, recipient, forwarded ID, download name and size");
+    }
+
     private async Task CheckFileDrop(string recipientId, Action<string> snapshot)
     {
         const DragDropEffects copy = DragDropEffects.Copy;
@@ -62,13 +92,30 @@ public partial class MainWindow
                 RemoveFile.Visibility != Visibility.Visible || DropHint.Visibility != Visibility.Collapsed)
                 throw new Exception("drop must preserve the draft and recipient");
             snapshot(L.English ? "file-drop-draft-en" : "file-drop-draft");
+            CheckTransferResponses(attachment!);
             ExpectBlocked(Files(empty), "replacement");
             if (attachment?.FullPath != file) throw new Exception("drop replaced attachment");
             Detach(this, new RoutedEventArgs());
             retry = new Outgoing(room.Id, recipient.Id, caption, null, Guid.NewGuid());
             ExpectBlocked(data, "unconfirmed send");
-            if (retry == null) throw new Exception("drop cleared pending retry");
+            var pending = retry;
+            Draft.Text = " " + caption + " ";
+            ExpectBlocked(data, "unchanged send with surrounding whitespace");
+            Draft.Text = caption + " 2";
+            await AttachDroppedFile(Release(data));
+            if (attachment?.FullPath != file || pending == null || retry != pending || Draft.Text != caption + " 2")
+                throw new Exception("edited draft blocked or pending request lost");
+            Detach(this, new RoutedEventArgs());
+            retry = pending;
+            Draft.Text = caption;
+            selected = null;
+            RequireAttachmentDraft(Draft.Text);
+            selected = recipient;
+            if (retry != pending) throw new Exception("recipient change lost pending request");
             retry = null;
+            Draft.Text = ComputerHelp.Marker + Environment.NewLine + "Test";
+            ExpectBlocked(data, "help request with file");
+            Draft.Text = caption;
 
             ExpectBlocked(Files(file, empty), "multiple files");
             ExpectBlocked(Files("relative.txt"), "relative path");

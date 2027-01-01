@@ -44,23 +44,40 @@ public partial class MainWindow
         catch (Exception) { throw new ChatError(DropUnreadable); }
     }
 
-    private void CheckDropTarget(FileDrag drag, bool checkingFile = false)
+    private void CheckDropTarget(FileDrag drag, LocalFile? file = null)
     {
         if (closed || transfer != null || TutorialOpen || Shade.Visibility == Visibility.Visible ||
             TransferPane.Visibility == Visibility.Visible || Shell.Visibility != Visibility.Visible ||
             Conversation.Visibility != Visibility.Visible || !IsEnabled ||
-            !checkingFile && (working || !Conversation.IsEnabled))
+            file == null && (working || !Conversation.IsEnabled))
             throw new ChatError(DropUnavailable);
-        if (current == null || account == null || drag.Client != account || drag.RoomId != current.Id ||
-            drag.RecipientId != selected?.Id ||
-            selected != null && (current.IsVault || selected.Id == me.Id || !members.Any(m => m.Id == selected.Id)))
+        if (drag.Client != account || drag.RoomId != current?.Id || drag.RecipientId != selected?.Id)
             throw new ChatError(DropChanged);
+        RequireAttachmentDraft(Draft.Text, file);
+    }
+
+    // Use the same eligibility checks for picker, drop, clipboard and microphone.
+    // Recheck after asynchronous reads, before touching the draft or its request ID.
+    private void RequireAttachmentDraft(string text, LocalFile? file = null)
+    {
+        if (closed || current == null || account == null || me == null ||
+            selected != null && (current.IsVault || selected.Id == me.Id || !members.Any(m => m.Id == selected.Id)))
+            throw new ChatError(L.Pick("Проверьте беседу и адресата перед добавлением вложения.",
+                "Check the chat and recipient before adding an attachment."));
         if (attachment != null) throw ExistingAttachment();
-        if (retry != null)
-            throw new ChatError(L.Pick("Предыдущая отправка не подтверждена. Сначала проверьте историю беседы.",
-                "The last send was not confirmed. Check the chat history first."));
-        if (ComputerHelp.HasMarker(Draft.Text)) throw ComputerHelp.TextOnly();
-        RequireRoomPermission(selected != null, true, Draft.Text);
+        if (retry != null && retry.RoomId == current.Id && retry.RecipientId == selected?.Id && retry.Text == text.Trim())
+            throw new ChatError(L.Pick("Отправка не подтверждена. Проверьте историю. Для нового сообщения измените текст или адресата.",
+                "Send not confirmed. Check the chat history. For a new message, change the text or recipient."));
+        if (ComputerHelp.HasMarker(text)) throw ComputerHelp.TextOnly();
+        RequireRoomPermission(selected != null, true, text);
+        if (file != null && IsTaskCaption(text)) AgentExecution.CheckFile(file.Name, file.Size);
+    }
+
+    internal static bool IsTaskCaption(string text)
+    {
+        var first = text.AsSpan().TrimStart();
+        return first.StartsWith(AgentExecution.Prefix("Codex"), StringComparison.OrdinalIgnoreCase) ||
+            first.StartsWith(AgentExecution.Prefix("Classic"), StringComparison.OrdinalIgnoreCase);
     }
 
     private void PreviewChatFile(object sender, DragEventArgs e)
@@ -166,11 +183,7 @@ public partial class MainWindow
                     "Could not open the file. Check its location and permissions."));
             }
         });
-        CheckDropTarget(drag, checkingFile: true);
-        var text = Draft.Text.AsSpan().TrimStart();
-        if (text.StartsWith(AgentExecution.Prefix("Codex"), StringComparison.OrdinalIgnoreCase) ||
-            text.StartsWith(AgentExecution.Prefix("Classic"), StringComparison.OrdinalIgnoreCase))
-            AgentExecution.CheckFile(file.Name, file.Size);
+        CheckDropTarget(drag, file);
         attachment = file;
         if (file.Name != Path.GetFileName(drag.Path))
             ShowNotice(L.Pick("Длинное имя вложения будет сокращено. Расширение сохранится.",

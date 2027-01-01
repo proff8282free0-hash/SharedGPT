@@ -14,9 +14,10 @@ public partial class MainWindow
     {
         if (working || closed || !VoiceButton.IsEnabled || transfer != null || Shade.Visibility == Visibility.Visible ||
             current == null || account == null) return;
-        if (attachment != null) { ShowNotice(ExistingAttachment().Message); return; }
         await Run(() =>
         {
+            RequireAttachmentDraft(Draft.Text);
+            if (IsTaskCaption(Draft.Text)) throw new ChatError(VoiceWindow.TaskWarning);
             long saved = drafts.Values.Sum(d => d.File is { FullPath: null, Preview: null } voice ? voice.Size : 0L);
             if (saved + VoiceWave.HeaderSize + VoiceWave.MaxBytes > 64L * 1024 * 1024)
                 throw new ChatError(L.Pick("Мало места для новой записи в черновиках. Отправьте или уберите одно из голосовых сообщений.",
@@ -27,13 +28,14 @@ public partial class MainWindow
             var draft = Draft.Text;
             var target = room.IsVault ? L.Pick("Файлы для ИИ", "AI Files")
                 : room.Name + "  ·  " + (selected == null ? L.Pick("Всем в чате", "Everyone") : Display(selected));
-            var window = new VoiceWindow(target, draft, Draft.MaxLength, TranscribeVoice) { Owner = this };
+            var window = new VoiceWindow(target, draft, Draft.MaxLength, TranscribeVoice, text => RequireAttachmentDraft(text))
+                { Owner = this };
             if (window.ShowDialog() == true && window.Wav is byte[] wav && !closed &&
                 client == account && room.Id == current?.Id && recipient == selected?.Id && Draft.Text == draft)
             {
-                if (attachment != null) throw ExistingAttachment();
-                attachment = LocalFile.Voice(wav);
-                retry = null;
+                var file = LocalFile.Voice(wav);
+                RequireAttachmentDraft(window.Caption, file);
+                attachment = file;
                 Draft.Text = window.Caption;
                 Draft.CaretIndex = Draft.Text.Length;
                 DisplayFile();
@@ -67,6 +69,8 @@ public partial class MainWindow
 
 internal sealed partial class VoiceWindow : Window
 {
+    internal static string TaskWarning => L.Pick("Голосовая запись не подходит для задания ИИ. Уберите метку задания из подписи.",
+        "AI tasks cannot include voice recordings. Remove the task marker from the caption.");
     private readonly StackPanel panel = new();
     private readonly TextBlock time = new() { FontSize = 25, FontWeight = FontWeights.SemiBold };
     private readonly ProgressBar bar = new() { Height = 6, BorderThickness = new Thickness(0), Margin = new Thickness(0, 10, 0, 15) };
@@ -95,6 +99,7 @@ internal sealed partial class VoiceWindow : Window
     private bool finished;
     private bool offerDownload;
     private bool recognized;
+    private readonly Action<string>? checkDraft;
     internal byte[]? Wav { get; private set; }
     internal string Caption => caption.Text;
 
@@ -180,7 +185,18 @@ internal sealed partial class VoiceWindow : Window
         });
         if (!listenOnly)
         {
-            attach.Click += (_, _) => { if (Wav != null && recognition == null) DialogResult = true; };
+            attach.Click += (_, _) =>
+            {
+                if (!attach.IsEnabled) return;
+                try { checkDraft?.Invoke(Caption); }
+                catch (ChatError error)
+                {
+                    status.Text = error.Message;
+                    caption.Focus();
+                    return;
+                }
+                DialogResult = true;
+            };
             footer.Children.Add(attach);
         }
         DockPanel.SetDock(footer, Dock.Bottom);
@@ -207,10 +223,10 @@ internal sealed partial class VoiceWindow : Window
         ContentRendered += (_, _) => TogglePlayback();
     }
 
-    internal VoiceWindow(string target, string draft, int maxLength, bool auto) : this(target, false)
+    internal VoiceWindow(string target, string draft, int maxLength, bool auto, Action<string>? checkDraft = null) : this(target, false)
     {
+        this.checkDraft = checkDraft;
         caption.MaxLength = maxLength;
-        lengthWarning.Text = L.Pick($"Сократите текст до {maxLength} символов.", $"Shorten the caption to {maxLength} characters.");
         caption.Text = draft;
         caption.TextChanged += (_, _) => UpdateAttach();
         automatic.IsChecked = auto;
@@ -241,8 +257,14 @@ internal sealed partial class VoiceWindow : Window
 
     private void UpdateAttach()
     {
-        attach.IsEnabled = Wav != null && recognition == null && caption.Text.Length <= caption.MaxLength;
-        lengthWarning.Visibility = caption.Text.Length > caption.MaxLength ? Visibility.Visible : Visibility.Collapsed;
+        var maxLength = caption.MaxLength;
+        var text = caption.Text;
+        string? warning = text.Length > maxLength
+            ? L.Pick($"Сократите текст до {maxLength} символов.", $"Shorten the caption to {maxLength} characters.")
+            : MainWindow.IsTaskCaption(text) || ComputerHelp.HasMarker(text) ? TaskWarning : null;
+        attach.IsEnabled = Wav != null && recognition == null && warning == null;
+        lengthWarning.Text = warning ?? "";
+        lengthWarning.Visibility = warning == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void RefreshControls()

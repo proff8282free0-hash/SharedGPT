@@ -52,9 +52,63 @@ internal sealed partial class ChatService
             DeviceToken, ct, messageAction: true);
         if (result.Status != "replied" || result.Message is not { Source: "ai", File: null } sent ||
             string.IsNullOrEmpty(sent.RecipientId) || sent.SenderId == sent.RecipientId ||
-            string.IsNullOrEmpty(sent.Id) || sent.Id == messageId || sent.Text != text || sent.TaskReplyTo != messageId)
+            string.IsNullOrWhiteSpace(sent.Id) || sent.Id == messageId || sent.Text != text ||
+            sent.TaskReplyTo != messageId || sent.Revision != 0)
             throw TaskReceipt.Conflict();
         return sent;
+    }
+
+    // History carries the task link and exact text, but not the attempt UUID.
+    // This confirms that the intended private reply exists, independently of
+    // which device's attempt committed it. It does not send anything.
+    internal Task<ChatMessage?> ConfirmTaskReplyAsync(string roomId, ChatMessage task, string user, string text,
+        CancellationToken ct = default) =>
+        FindTaskReplyAsync(task, user, text, (before, token) => Read(roomId, before, token), ct);
+
+    internal static async Task<ChatMessage?> FindTaskReplyAsync(ChatMessage task, string user, string text,
+        Func<string?, CancellationToken, Task<History>> read, CancellationToken ct)
+    {
+        if (!AgentAttempt.Eligible(task, user)) throw TaskReceipt.Conflict();
+        string? before = null;
+        ChatMessage? found = null;
+        var cursors = new HashSet<string>();
+        long? observedChanges = null;
+        long? observedSettings = null;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var history = await read(before, ct);
+            ct.ThrowIfCancellationRequested();
+            observedChanges ??= history.ChangesVersion;
+            if (history.ChangesVersion != observedChanges) throw TaskReceipt.Conflict();
+            if (history.Settings is not { Permissions: { Ai: true, Direct: true } rights } settings ||
+                (task.File != null && !rights.Files)) throw TaskReceipt.Conflict();
+            observedSettings ??= settings.Version;
+            if (settings.Version != observedSettings) throw TaskReceipt.Conflict();
+            if (!history.Members.Any(p => p.Id == task.SenderId) || !history.Members.Any(p => p.Id == user))
+                throw TaskReceipt.Conflict();
+
+            int original = Array.FindIndex(history.Messages, item => item.Id == task.Id);
+            // Messages are returned in ascending order, with the newest page first.
+            for (int i = 0; i < history.Messages.Length; i++)
+            {
+                var item = history.Messages[i];
+                if (item.TaskReplyTo != task.Id) continue;
+                if (found != null || original >= i || !AgentAttempt.MatchesReply(item, task, user, text))
+                    throw TaskReceipt.Conflict();
+                found = item;
+            }
+            if (original >= 0)
+            {
+                if (history.Messages[original] != task) throw TaskReceipt.Conflict();
+                bool replied = history.TaskStates?.GetValueOrDefault(task.Id) == "replied";
+                if (replied != (found != null)) throw TaskReceipt.Conflict();
+                return found;
+            }
+            if (!history.More || history.Messages.Length == 0) throw TaskReceipt.Conflict();
+            before = history.Messages[0].Id;
+            if (string.IsNullOrWhiteSpace(before) || !cursors.Add(before)) throw TaskReceipt.Conflict();
+        }
     }
 }
 
@@ -86,6 +140,7 @@ internal sealed class TaskReceipt(bool incoming)
     internal static bool Known(string status) =>
         status is "delivered" or "accepted" or "running" or "completed" or "failed" or "replied";
 
+    internal bool NeedsReview => incoming && Status is "sent" or "delivered" or "failed";
     internal bool Pending => incoming && Status == "sent" && Environment.TickCount64 >= retryAt;
     internal void BackOff(bool permanent) =>
         retryAt = permanent ? long.MaxValue : Environment.TickCount64 + 60_000;
@@ -122,30 +177,34 @@ internal sealed class TaskReceipt(bool incoming)
         if (review != null)
             review.Visibility = Status is "completed" or "replied" ? Visibility.Collapsed : Visibility.Visible;
         if (label == null) return;
-        var (icon, name, hint) = Status switch
-        {
-            "delivered" => ("✓✓", L.Pick("Доставлено", "Delivered"),
-                L.Pick("Задание получено приложением адресата. Прочтение не подтверждено.",
-                    "The recipient’s app received the task. This does not confirm it was read.")),
-            "accepted" => ("●", L.Pick("Принято", "Accepted"),
-                L.Pick("Задание принято к выполнению.", "The task has been accepted.")),
-            "running" => ("◷", L.Pick("Выполняется", "Running"),
-                L.Pick("Помощник выполняет задание.", "The assistant is working on the task.")),
-            "completed" => ("✓", L.Pick("Выполнено", "Completed"),
-                L.Pick("Ответ остался на компьютере получателя.", "The reply stayed on the recipient’s computer.")),
-            "replied" => ("↩", L.Pick("Ответ отправлен", "Replied"),
-                L.Pick("Ответ отправлен автору задания лично.", "A private reply was sent to the task author.")),
-            "failed" => ("!", L.Pick("Ошибка", "Failed"),
-                L.Pick("Не удалось выполнить задание или отправить ответ.", "The task or its reply failed.")),
-            _ => ("✓", L.Pick("Отправлено", "Sent"),
-                L.Pick("Сервер сохранил задание. Доставка пока не подтверждена.",
-                    "The server saved the task. Delivery has not yet been confirmed."))
-        };
+        var (icon, name, hint) = Describe(Status);
         label.Text = icon + "  " + name;
         label.ToolTip = hint;
         AutomationProperties.SetName(label, name);
         AutomationProperties.SetHelpText(label, hint);
     }
+
+    internal static (string Icon, string Name, string Hint) Describe(string status) => status switch
+        {
+            "delivered" => ("✓✓", L.Pick("Доставлено", "Delivered"),
+                L.Pick("Задание получено приложением адресата. Прочтение не подтверждено.",
+                    "The recipient’s app received the task. This does not confirm it was read.")),
+            "accepted" => ("●", L.Pick("Принято", "Accepted"),
+                L.Pick("Задание принято. Возможны подготовка помощника и ожидание ввода в Classic.",
+                    "Task accepted. The assistant may be preparing or waiting for input in Classic.")),
+            "running" => ("◷", L.Pick("Выполняется", "Running"),
+                L.Pick("Помощник выполняет задание.", "The assistant is working on the task.")),
+            "completed" => ("✓", L.Pick("Выполнено", "Completed"),
+                L.Pick("Задание выполнено. Отправка ответа автору пока не подтверждена.", "Task complete. A reply to the author has not been confirmed yet.")),
+            "replied" => ("↩", L.Pick("Ответ отправлен", "Replied"),
+                L.Pick("Ответ отправлен автору задания лично.", "A private reply was sent to the task author.")),
+            "failed" => ("!", L.Pick("Не завершено", "Not completed"),
+                L.Pick("Выполнение остановлено или произошла ошибка. Проверьте переписку перед повтором.",
+                    "The task was stopped or failed. Check the conversation before retrying.")),
+            _ => ("✓", L.Pick("Отправлено", "Sent"),
+                L.Pick("Сервер сохранил задание. Доставка пока не подтверждена.",
+                    "The server saved the task. Delivery has not yet been confirmed."))
+        };
 }
 
 public partial class MainWindow
@@ -162,10 +221,15 @@ public partial class MainWindow
         activeDelivery = null;
         nextOlderTaskCheck = 0;
         taskReceipts.Clear();
+        UpdateTaskCount();
     }
 
     private void PruneTaskReceipts()
     {
+        foreach (var (id, saved) in reviewDrafts.ToArray())
+            if (!members.Any(p => p.Id == saved.Message.SenderId) ||
+                !messages.Contains(saved.Message) && !MayBeOnOlderPage(saved.Message))
+                reviewDrafts.Remove(id);
         if (taskReceipts.Count == 0) return;
         var loaded = messages.Select(m => m.Id).ToHashSet();
         foreach (var id in taskReceipts.Keys.Where(id => !loaded.Contains(id)).ToArray())
@@ -198,7 +262,11 @@ public partial class MainWindow
     {
         if (taskReceipts.TryGetValue(messageId, out var receipt) &&
             receipt.Update(status, observed, taskReceiptVersion + 1))
+        {
             taskReceiptVersion++;
+            if (status == "replied") reviewDrafts.Remove(messageId);
+            UpdateTaskCount();
+        }
     }
 
     private void MergeTaskReceipts(History page, long observed)

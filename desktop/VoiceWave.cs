@@ -18,7 +18,8 @@ internal static class VoiceWave
     internal static bool Eligible(Attachment file) =>
         Fits(file.Size) && Guid.TryParseExact(file.Id, "D", out _) &&
         file.Name is { Length: > 10 and <= 180 } name && name.StartsWith("Voice-", StringComparison.Ordinal) &&
-        name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && name.IndexOfAny(['/', '\\', ':']) < 0;
+        name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && name.IndexOfAny(['/', '\\', ':']) < 0 &&
+        !name.Any(ch => char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format);
 
     private static void Header(byte[] wav, int pcmBytes)
     {

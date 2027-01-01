@@ -103,6 +103,32 @@ public partial class MainWindow
             }
             await Refresh();
             Assert(messages.Count == 4 && taskReceipts.Count == 4, "four unique private tasks");
+            Assert(TaskCount.Visibility == Visibility.Visible && TaskCountLabel.Text == "4", "pending task count");
+            snapshot("task-counter");
+            // A trust queue reserves both Codex tasks, but must not hide either Classic task.
+            var queue = new AgentTrustSession(room.Id, me.Id, from, 0) { Member = members.Single(p => p.Id == from) };
+            agentTrust = queue;
+            queue.Take(room.Id, me.Id, messages, true);
+            UpdateAgentTrustBadge();
+            Assert(queue.Pending == 2 && TaskCountLabel.Text == "2", "exclude reserved tasks from review count");
+            ShowTaskInbox(true);
+            Assert(People.Children.OfType<Border>().Select(b => b.Child).OfType<StackPanel>()
+                .Count(s => !s.Children.OfType<Button>().Any() && s.Children.OfType<TextBlock>()
+                    .Any(t => t.Text.EndsWith(L.Pick("В очереди", "Queued")))) == 2, "queue cards");
+            RevokeAgentTrust();
+            Dismiss();
+            Assert(TaskCountLabel.Text == "4", "restore review count after revoke");
+            ShowTaskInbox(false);
+            Assert(!People.Children.OfType<Border>().Any(), "received tasks in sent list");
+            People.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single().Children.OfType<Button>()
+                .First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(People.Children.OfType<Border>().Count() == 4, "inbox direction");
+            var connect = People.Children.OfType<Border>().Select(b => b.Child).OfType<StackPanel>()
+                .First().Children.OfType<Button>().Single();
+            connect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(People.Children.OfType<CheckBox>().Count(c => c.IsChecked == false) == 2 &&
+                agentConnections.Count == 1, "connect and review without consent or launch");
+            Dismiss();
             foreach (string model in targets) agentConnections.Add((me.Id, room.Id, model));
             // Finish in reverse order, with two pending tasks per engine and the same recipient.
             foreach (var (source, engine, query, id) in pending.AsEnumerable().Reverse())
@@ -113,13 +139,30 @@ public partial class MainWindow
                 await client.TaskStatusAsync(room.Id, id, "delivered");
                 await Refresh();
                 Assert(taskReceipts[id].Status == "delivered", "receipt");
-                var review = Feed.Children.OfType<Border>().Select(b => b.Child).OfType<StackPanel>()
-                    .Single(block => block.Children.OfType<TextBox>().Any(t => t.Text == message.Text))
-                    .Children.OfType<Button>().Single(b => b.Content?.ToString() ==
-                        L.Pick($"Проверить задание · {engine}", $"Review task · {engine}"));
+                var bubble = Feed.Children.OfType<Border>().Single(b => b.Tag as string == id);
+                var block = (StackPanel)bubble.Child;
+                var title = block.Children.OfType<TextBlock>().Single(t =>
+                    System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "TaskMessageTitle");
+                var visibleBody = block.Children.OfType<TextBox>().Single(t =>
+                    System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "TaskMessageBody");
+                Assert(title.Text == L.Pick($"Задание для {engine}", $"Task for {engine}") + " · #" + id[..Math.Min(id.Length, 8)] &&
+                    title.ToolTip as string == id, $"{source} -> {engine} task title");
+                Assert(visibleBody.IsReadOnly && visibleBody.Text == query &&
+                    !block.Children.OfType<TextBox>().Any(t => t.Text == message.Text), $"{source} -> {engine} task body");
+                Assert(messages.Single(m => m.Id == id) == message &&
+                    message.Text == AgentExecution.Prefix(engine) + "\n" + query &&
+                    visibleBody.ContextMenu.Items.OfType<MenuItem>().Any(item => item.Header?.ToString() ==
+                        L.Pick("Копировать исходное сообщение", "Copy original message")),
+                    $"{source} -> {engine} raw payload retained and available for copying");
+                var review = block.Children.OfType<Button>().Single(b => b.Content?.ToString() ==
+                    L.Pick($"Проверить задание · {engine}", $"Review task · {engine}"));
                 review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var flags = People.Children.OfType<CheckBox>().ToArray();
-                Assert(flags.Length == 2 && flags.All(c => c.IsChecked == false), "two independent consents");
+                Assert(flags.Length == 2 && flags.All(c => c.IsChecked == false) && !Confirm.IsEnabled,
+                    "two independent consents and disabled execution");
+                flags[1].IsChecked = true;
+                Assert(!Confirm.IsEnabled, "automatic return permission alone cannot start execution");
+                flags[1].IsChecked = false;
                 if (source == "Codex") snapshot("peer-review-" + engine);
                 int calls = 0;
                 var automatic = source == "Codex";
@@ -139,23 +182,91 @@ public partial class MainWindow
                 Assert(calls == 0 && await State() == "delivered", "unchecked consent");
                 flags[0].IsChecked = true;
                 flags[1].IsChecked = automatic;
+                Assert(Confirm.IsEnabled, "text approval enables execution");
                 await Run(confirmAction!, true, confirmError);
                 Assert(calls == 1, $"execution {source} -> {engine}, state {await State()}");
                 if (!automatic)
                 {
                     Assert(await State() == "completed" &&
                         !(await sender.Read(room.Id)).Messages.Any(m => m.TaskReplyTo == id), "no consent to share");
+                    Assert(await client.ConfirmTaskReplyAsync(room.Id, message, me.Id,
+                        AgentAttempt.FormatReply(engine, answer)) == null, "completed task has no confirmed private reply");
                     var editor = People.Children.OfType<TextBox>().Single(b => !b.IsReadOnly);
                     Assert(editor.Text == answer, "review result");
                     editor.Text = answer += " (проверено)";
                     snapshot("peer-result-" + engine);
+                    Dismiss();
+                    Assert(reviewDrafts.TryGetValue(id, out var localDraft) && localDraft.Result.Text == answer,
+                        "manual draft survives closing the result");
+                    var loaded = messages.ToArray();
+                    var states = taskReceipts.ToDictionary(pair => pair.Key, pair => pair.Value.Status);
+                    var older = hasEarlier;
+                    hasEarlier = true;
+                    messages.Clear();
+                    messages.Add(new ChatMessage("later", from, me.Id, "Later", message.CreatedAt + 1, null, "chat"));
+                    RenderFeed(false);
+                    Assert(reviewDrafts.ContainsKey(id) && TaskCount.Visibility == Visibility.Collapsed,
+                        "unrelated edit evicted older draft or exposed hidden task");
+                    ShowTaskInbox(true);
+                    Assert(!People.Children.OfType<Border>().Any() && People.Children.OfType<Button>().Any(b =>
+                        System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "LoadOlderTasks"),
+                        "older source must be loaded before reopening private result");
+                    Dismiss();
+                    messages.Clear();
+                    messages.AddRange(loaded);
+                    hasEarlier = older;
+                    RenderFeed(false);
+                    foreach (var (key, status) in states) ApplyTaskStatus(room.Id, key, status);
+                    Assert(reviewDrafts[id].Result.Text == answer && TaskCount.Visibility == Visibility.Visible,
+                        "restored older source must recover its exact draft");
+                    try { EnsureReadyToUpdate(); throw new Exception("update could lose pending reply"); }
+                    catch (ChatError) { }
+                    OnAgentTasks(this, new RoutedEventArgs());
+                    var shortcuts = People.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single(grid =>
+                        grid.Children.OfType<Button>().Any(b =>
+                            System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "OpenTaskInbox"));
+                    Button Item(string key) => shortcuts.Children.OfType<Button>().Single(b =>
+                        System.Windows.Automation.AutomationProperties.GetAutomationId(b) == key);
+                    Assert(shortcuts.Columns == 2 && shortcuts.Children.Count == 2 && Item("OpenTaskSent").IsEnabled,
+                        "both inbox and sent shortcuts in equal columns");
+                    snapshot("task-panel-inbox-" + engine);
+                    Item("OpenTaskInbox").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    snapshot("task-inbox-" + engine);
+                    var reopen = People.Children.OfType<Border>().Select(b => b.Child).OfType<StackPanel>()
+                        .SelectMany(c => c.Children.OfType<Button>()).Single(b =>
+                            System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Inbox-" + id);
+                    reopen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(People.Children.OfType<TextBox>().Single(b => !b.IsReadOnly).Text == answer &&
+                        calls == 1 && await State() == "completed", "reopen exact edited reply without model call");
+                    if (engine == "Classic")
+                    {
+                        // Simulate an interrupted manual send: the server committed, but
+                        // the local review only retained the exact attempted text and UUID.
+                        var pendingReply = reviewDrafts[id].Result;
+                        string wireText = AgentAttempt.FormatReply(engine, answer);
+                        Dismiss();
+                        await client.TaskReplyAsync(room.Id, id, pendingReply.ReviewAttempt!.Value, wireText, reviewed: true);
+                        reviewDrafts[id] = (message, pendingReply with { PendingReplyText = wireText });
+                        ReviewAgentResult(message, engine, reviewDrafts[id].Result);
+                        Assert(People.Children.OfType<TextBox>().Any(b => b.IsReadOnly && b.Text == answer) &&
+                            !People.Children.OfType<TextBox>().Any(b => !b.IsReadOnly) && Confirm.IsEnabled,
+                            "ambiguous manual reply stays exact and can check delivery");
+                    }
+                    Confirm.Focus();
                     await Run(confirmAction!, true, confirmError);
                 }
                 await Refresh();
+                Assert(!reviewDrafts.ContainsKey(id) && calls == 1, "reply consumed exactly once");
                 var reply = messages.Single(m => m.TaskReplyTo == id);
                 Assert(await State() == "replied" && reply.Text == AgentAttempt.FormatReply(engine, answer) &&
                     reply.SenderId == me.Id && reply.RecipientId == from && reply.Source == "ai" &&
                     !TaskReceipt.IsTask(reply, from) && !TaskReceipt.IsTask(reply, me.Id), "linked reply");
+                Assert(await client.ConfirmTaskReplyAsync(room.Id, message, me.Id, reply.Text) == reply,
+                    "private linked reply confirmed via server history without another send");
+                bool refused = false;
+                try { await client.ConfirmTaskReplyAsync(room.Id, message, me.Id, reply.Text + " changed"); }
+                catch (ChatError) { refused = true; }
+                Assert(refused, "history must not confirm different reply text");
                 var history = (await Call("read_messages", new { roomId = room.Id })).GetProperty("messages");
                 Assert(history.EnumerateArray().Single(m => m.TryGetProperty("taskReplyTo", out var link) &&
                     link.GetString() == id).GetProperty("id").GetString() == reply.Id, "reply visible to sender's MCP");
@@ -166,6 +277,8 @@ public partial class MainWindow
             }
             Assert(messages.Count == 8 && taskReceipts.Count == 4 && (await sender.Read(room.Id)).Messages.Length == 8,
                 "one answer per task");
+            Assert(TaskCount.Visibility == Visibility.Collapsed && reviewDrafts.Count == 0, "counter after replies");
+            Console.WriteLine("PASS Task inbox tabs, count, connect without execution, edited drafts reopened, no repeat model calls");
             snapshot("peer-results");
         }
         finally

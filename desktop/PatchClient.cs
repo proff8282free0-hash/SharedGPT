@@ -82,7 +82,7 @@ internal sealed class PatchClient(Func<string, CancellationToken, Task<HttpRespo
             return folder;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
-        finally { if (created) Remove(folder); }
+        finally { if (created) Updates.ClearWorkspace(folder, removeHelper: false); }
     }
 
     private async Task<byte[]> ReadManifestAsync(string url, CancellationToken token)
@@ -104,18 +104,7 @@ internal sealed class PatchClient(Func<string, CancellationToken, Task<HttpRespo
 
     internal void Discard(string folder)
     {
-        if (prepared.TryRemove(folder, out _)) Remove(folder);
-    }
-
-    // Called only for a newly created workspace or a path recorded by this instance.
-    private static void Remove(string folder)
-    {
-        try
-        {
-            PatchPackage.PlainDirectory(folder);
-            Directory.Delete(folder, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+        if (prepared.TryRemove(folder, out _)) Updates.ClearWorkspace(folder, removeHelper: false);
     }
 
     // A retry starts at the original asset URL, never at an expired CDN redirect.

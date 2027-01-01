@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -35,12 +37,123 @@ internal static class Smoke
         {
             if (req.RequestUri.AbsolutePath == "/api/files" && req.RequestUri.Query.StartsWith("?assistant=1&"))
             {
-                Interlocked.Increment(ref binaryParts);
+                int n = Interlocked.Increment(ref binaryParts);
+                if (n == 1 && Environment.GetEnvironmentVariable("SHAREDGPT_TEST_SLOW_PART") == "1")
+                {
+                    if (token.WaitHandle.WaitOne(38000)) token.ThrowIfCancellationRequested();
+                    Console.WriteLine("OK slow part held for 38 seconds on loopback");
+                }
                 req.RequestUri = new Uri(Local, "/api/files" + req.RequestUri.Query);
             }
             else if (req.RequestUri.AbsolutePath == "/api/chat") req.RequestUri = Local;
             else throw new InvalidOperationException();
             return base.SendAsync(req, token);
+        }
+    }
+
+    sealed class Faults : HttpMessageHandler
+    {
+        internal readonly Queue<int> Responses = new Queue<int>();
+        internal string Path, Query, ContentType, Content, Reply = "{\"ok\":true}", Error = "";
+        internal bool ChangeSession;
+        internal int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
+        {
+            Calls++;
+            if (req.Method != HttpMethod.Post || req.RequestUri.AbsolutePath != Path ||
+                req.RequestUri.Query != Query || req.Content.Headers.ContentType.MediaType != ContentType ||
+                Convert.ToBase64String(req.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()) != Content ||
+                req.Headers.Authorization.Parameter != secret)
+                throw new InvalidOperationException("Request changed or used the wrong transport");
+            int status = Responses.Count == 0 ? 200 : Responses.Dequeue();
+            if (ChangeSession)
+                File.WriteAllBytes(Session, ProtectedData.Protect(Encoding.UTF8.GetBytes(new string('e', 64)), null, DataProtectionScope.CurrentUser));
+            if (status == -1) throw new HttpRequestException("Simulated lost response");
+            if (status == -2) throw new OperationCanceledException("Simulated timeout");
+            if (status == -3) throw new IOException("Simulated truncated response");
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) {
+                Content = new StringContent(status == 200 ? Reply : Wire.Serialize(new { error = Error }), Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    static Faults PartFaults(string uploadId, int part, byte[] bytes, params int[] statuses)
+    {
+        var faults = new Faults {
+            Path = "/api/files", Query = "?assistant=1&uploadId=" + uploadId + "&part=" + part,
+            ContentType = "application/octet-stream", Content = Convert.ToBase64String(bytes),
+            Error = "Загрузка уже обрабатывается. Повторите попытку."
+        };
+        foreach (int status in statuses) faults.Responses.Enqueue(status);
+        return faults;
+    }
+
+    static Json WithFaults(string name, object args, Faults faults, int attempts, bool error = false)
+    {
+        using (client = new HttpClient(faults))
+        {
+            var result = Call(name, args, error);
+            Check(faults.Calls == attempts, "bounded retry count");
+            return result;
+        }
+    }
+
+    static void TransportChecks(string productPath)
+    {
+        serve = Assembly.LoadFrom(System.IO.Path.GetFullPath(productPath)).GetType("Bridge").GetMethod("Serve", BindingFlags.NonPublic | BindingFlags.Static);
+        Directory.CreateDirectory(Profile);
+        secret = new string('d', 64);
+        var protectedToken = ProtectedData.Protect(Encoding.UTF8.GetBytes(secret), null, DataProtectionScope.CurrentUser);
+        File.WriteAllBytes(Session, protectedToken);
+        try
+        {
+            string uploadId = Id();
+            var bytes = new byte[PartSize];
+            new Random(11).NextBytes(bytes);
+            var part = new { action = "part", uploadId, part = 1, data = Convert.ToBase64String(bytes) };
+            Check((bool)WithFaults("transfer_file", part, PartFaults(uploadId, 1, bytes, 500, -1, -3, 200), 4)["ok"],
+                "binary part survives server error and lost response");
+            byte[] tail = { 7, 8, 9 };
+            var last = new { action = "part", uploadId, part = 2, data = Convert.ToBase64String(tail) };
+            Check((bool)WithFaults("transfer_file", last, PartFaults(uploadId, 2, tail, -2, 409, 200), 3)["ok"],
+                "tail, timeout and active server lease");
+            foreach (int status in new[] {400, 401, 403, 404, 409, 413, 415, 422, 429})
+            {
+                var faults = PartFaults(uploadId, 2, tail, status);
+                faults.Error = "Permanent failure";
+                WithFaults("transfer_file", last, faults, 1, true);
+            }
+            WithFaults("transfer_file", last, PartFaults(uploadId, 2, tail, 500, 503, 504, 500, 502, 503, 504), 7, true);
+            var changed = PartFaults(uploadId, 2, tail, 500, 200);
+            changed.ChangeSession = true;
+            WithFaults("transfer_file", last, changed, 1, true);
+            File.WriteAllBytes(Session, protectedToken);
+            var start = new { action = "start", roomId = Id(), recipientId = Bob, requestId = Id(), text = "", name = "test.bin", size = PartSize + 3 };
+            var complete = new { action = "complete", uploadId };
+            var startPayload = new { action = "assistantTransfer", transfer = start };
+            var completePayload = new { action = "assistantTransfer", transfer = complete };
+            var started = new Faults {
+                Path = "/api/chat", Query = "", ContentType = "application/json",
+                Content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Wire.Serialize(startPayload))),
+                Reply = Wire.Serialize(new { uploadId, partSize = PartSize })
+            };
+            started.Responses.Enqueue(-1);
+            Check((string)WithFaults("transfer_file", start, started, 2)["uploadId"] == uploadId, "start replays same request id");
+            string messageId = Id();
+            var completed = new Faults {
+                Path = "/api/chat", Query = "", ContentType = "application/json",
+                Content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Wire.Serialize(completePayload))),
+                Reply = Wire.Serialize(new { message = new { id = messageId } })
+            };
+            completed.Responses.Enqueue(-1);
+            Check((string)((Json)WithFaults("transfer_file", complete, completed, 2)["message"])["id"] == messageId, "complete replays same upload id");
+            Console.WriteLine("OK. {0} checks. Binary transport, stable bytes, temporary/permanent failures, lost replies, session change.", checks);
+        }
+        finally
+        {
+            File.Delete(Session);
+            File.Delete(Language);
+            Directory.Delete(Profile);
         }
     }
 
@@ -256,7 +369,8 @@ internal static class Smoke
             Check(binaryParts == 0 && !Wire.Serialize(Call("read_messages", new { roomId })).Contains(text), "cancel sends nothing");
             var args = new { roomId, recipientId = Bob, requestId = Id(), text, path };
             var result = WithDialog(args, path, true);
-            if (result.ContainsKey("status")) result = Call("send_local_file", args);
+            for (int i = 0; result.ContainsKey("status") && i < 6; i++)
+                result = Call("send_local_file", args);
             var sent = (Json)result["message"];
             Check((string)sent["source"] == "ai" && (string)sent["recipientId"] == Bob, "local private AI");
             Check((string)((Json)Call("send_local_file", args)["message"])["id"] == (string)sent["id"] && binaryParts == 2, "retry no duplicates");
@@ -269,11 +383,18 @@ internal static class Smoke
 
     public static void Main(string[] args)
     {
+        if (args[0] == "--transport-only") { TransportChecks(args[1]); return; }
         int port = int.Parse(args[0]);
         if (port < 1 || port > 65535) throw new ArgumentOutOfRangeException();
         Local = new Uri("http://127.0.0.1:" + port + "/api/chat");
         client = new HttpClient(new LocalOnly());
         serve = Assembly.LoadFrom(Path.GetFullPath(args[1])).GetType("Bridge").GetMethod("Serve", BindingFlags.NonPublic | BindingFlags.Static);
+        var product = (HttpClient)serve.DeclaringType.GetField("Client", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        client.Timeout = product.Timeout;
+        Check(client.Timeout >= TimeSpan.FromMinutes(3), "transport allows slow parts");
+        var budget = serve.DeclaringType.GetMethod("RequestBudget", BindingFlags.NonPublic | BindingFlags.Static);
+        Check((TimeSpan)budget.Invoke(null, new object[] { null }) == TimeSpan.FromSeconds(35), "short metadata deadline");
+        Check((TimeSpan)budget.Invoke(null, new object[] { "local" }) == TimeSpan.FromMinutes(3), "long part deadline");
         Directory.CreateDirectory(Profile);
         try
         {
@@ -309,6 +430,7 @@ internal static class Smoke
             Call("download_file", new { fileId, metadataOnly = true, part = 1 }, true);
             PrivateTasks(roomId);
             Transfer(roomId);
+            binaryParts = 0;
             LocalFile(roomId);
             File.Delete(Session);
             Call("list_chats", new {}, true);

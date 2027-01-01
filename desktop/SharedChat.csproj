@@ -9,7 +9,9 @@
     <Product>Общий чат GPT</Product>
     <RootNamespace>SharedChat</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.8.2</Version>
+    <Version>1.9.0</Version>
+    <InformationalVersion Condition="'$(SharedGptPreview)' == 'true'">1.9.0-preview</InformationalVersion>
+    <DefineConstants Condition="'$(SharedGptPreview)' == 'true'">$(DefineConstants);SHARED_GPT_PREVIEW</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);Release/**</DefaultItemExcludes>
     <PublishSingleFile>true</PublishSingleFile>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

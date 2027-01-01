@@ -115,15 +115,15 @@ internal static partial class ClassicWindows
             // Never rebind once any turn was seen, or to an existing conversation.
             if (!CanRebaseEmptyTask(start, page, turns.Length, boundTurn, GetForegroundWindow() == window,
                 region != null && Generating(region)))
-                throw new ChatError(L.Pick("Диалог Classic сменился. Запрос отменён.","The Classic chat changed. Request cancelled."));
+                throw TaskContextRefused(start, L.Pick("Диалог Classic сменился. Запрос отменён.","The Classic chat changed. Request cancelled."));
             start = start with { Document = document, Page = page };
             return null;
         }
         if (turns.Length < n || turns.Length > n+1 || !turns.Take(n).Select(Key).SequenceEqual(start.Before))
-            throw new ChatError(L.Pick("История Classic изменилась. Отправка отменена.","The Classic history changed. Send cancelled."));
+            throw TaskContextRefused(start, L.Pick("История Classic изменилась. Отправка отменена.","The Classic history changed. Send cancelled."));
         if (turns.Length == n)
         {
-            if (boundTurn != null) throw new ChatError(L.Pick("Запрос больше не виден. Отправка отменена.","Prompt no longer visible. Send cancelled."));
+            if (boundTurn != null) throw TaskContextRefused(start, L.Pick("Запрос больше не виден. Отправка отменена.","Prompt no longer visible. Send cancelled."));
             return null;
         }
         // Classic first assigns a local URL, then persists the same UI turn at its final URL.
@@ -140,17 +140,17 @@ internal static partial class ClassicWindows
         string binding=Key(turns[n]);
         boundTurn ??= binding;
         if (boundTurn != binding || (boundPage != null && page != boundPage && !LocalPage(boundPage) && boundPage!=start.Page))
-            throw new ChatError(L.Pick("Запрос или диалог сменился. Отправка отменена.","The prompt or conversation changed. Send cancelled."));
+            throw TaskContextRefused(start, L.Pick("Запрос или диалог сменился. Отправка отменена.","The prompt or conversation changed. Send cancelled."));
         boundPage=page;
         var children=region!.FindAll(UIA.TreeScope.Children, UIA.Condition.TrueCondition).Cast<Element>().ToArray();
         int anchor=Array.FindLastIndex(children,x=>Key(x)==binding);
-        if (anchor<0) throw new ChatError(L.Pick("Запрос изменился. Отправка отменена.","Prompt changed. Send cancelled."));
+        if (anchor<0) throw TaskContextRefused(start, L.Pick("Запрос изменился. Отправка отменена.","Prompt changed. Send cancelled."));
         var tail=children[(anchor+1)..];
         int qEnd = Array.FindIndex(tail,x=>Button(x,"Скопировать сообщение","Copy message"));
         if (qEnd < 1) return null;
         string asked = Between(doc,tail[0],tail[qEnd]);
         if (!PromptMatches(start, asked))
-            throw new ChatError(L.Pick("Текст запроса изменился. Ответ не отправлен.","The prompt text changed. No reply was sent."));
+            throw TaskContextRefused(start, L.Pick("Текст запроса изменился. Ответ не отправлен.","The prompt text changed. No reply was sent."));
         matched?.Invoke();
         int author = Array.FindIndex(tail,qEnd+1,IsAI);
         if (author < 0) return null;
@@ -209,8 +209,14 @@ public partial class MainWindow
         try
         {
             var start=await Task.Run(()=>ClassicWindows.Begin(window),ct).WaitAsync(TimeSpan.FromSeconds(8),ct);
-            hint.Text=L.Pick("Нажмите Enter в Classic. Готовый ответ получит только ","Press Enter in Classic. The answer will go only to ") + to.Label + L.Pick(". Ожидание до 10 минут.",". Waiting up to 10 minutes.");
-            var answer=await ClassicWindows.Wait(window,start,ct);
+            hint.Text=L.Pick("Нажмите Enter в Classic. Готовый ответ получит только ","Press Enter in Classic. The answer will go only to ") + to.Label + ".";
+            // Limit an unused authorization, never the bound answer.
+            var answer=await ClassicWindows.Wait(window,start,ct,() =>
+            {
+                job.CancelAfter(Timeout.InfiniteTimeSpan);
+                hint.Text=L.Pick("Жду ответа для ","Waiting for the answer for ")+to.Label;
+                return Task.CompletedTask;
+            });
             ct.ThrowIfCancellationRequested();
             if (classicJob != job || closed || saved != account || room != current?.Id || window != classicWindow ||
                 classicPeople?.SelectedItem is not Target check || check != to ||
@@ -230,7 +236,6 @@ public partial class MainWindow
             }
             if (answer.Length > 12000) throw new ChatError(L.Pick("Ответ длиннее 12 000 знаков. Используйте режим .txt для длинных ответов.","Answer exceeds 12,000 characters. Select .txt for long answers."));
             ct.ThrowIfCancellationRequested();
-            job.CancelAfter(Timeout.InfiniteTimeSpan);
             uploading=true;
             hint.Text=L.Pick("Отправляю лично · ","Sending privately to ")+to.Label;
             var progress=new Progress<TransferStep>(s=>{

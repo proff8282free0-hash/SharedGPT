@@ -4,6 +4,12 @@ namespace SharedChat;
 
 internal static partial class ClassicWindows
 {
+    private static ChatError TaskContextRefused(Request start, string message)
+    {
+        if (start.IsPrivateTask) LocalReports.Event("classic.context-refused");
+        return new ChatError(message);
+    }
+
     // A blank, newly opened conversation is the baseline. Some Classic versions
     // expose only the submitted turn, not the contents of the draft editor.
     // ReadAnswer still verifies the exact one-use prompt before consuming a reply.
@@ -71,19 +77,20 @@ public partial class MainWindow
         ShowClassicOptions();
         try
         {
-            lifetime.CancelAfter(TimeSpan.FromMinutes(4));
             Clipboard.SetText(expected);
             LocalReports.Event("classic.wait");
             hint.Text = L.Pick("Откройте новый пустой чат в Classic и дождитесь подсказки здесь.",
                 "Open a new, empty Classic chat and wait for the next instruction here.");
             var request = await ClassicWindows.WaitForTask(window, expected, token);
             token.ThrowIfCancellationRequested();
+            LocalReports.Event("classic.wait-input");
             hint.Text = L.Pick("Вставьте задание (Ctrl + V) и нажмите Enter в Classic. Не меняйте текст и диалог.",
                 "Paste the task (Ctrl + V) and press Enter in Classic. Keep this text and conversation unchanged.");
             string answer = await ClassicWindows.Wait(window, request, token, async () =>
             {
                 LocalReports.Event("classic.matched");
                 await started();
+                LocalReports.Event("classic.wait-model");
                 hint.Text = L.Pick("Classic готовит ответ. Оставьте этот диалог открытым.",
                     "Classic is responding. Keep this conversation open.");
             });
@@ -93,10 +100,11 @@ public partial class MainWindow
                 throw AgentContextChanged();
             return answer;
         }
-        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        catch (TimeoutException)
         {
-            throw new ChatError(L.Pick("Ожидание Classic отменено или истекло. Ответ не отправлен.",
-                "Waiting for Classic was cancelled or timed out. No reply was sent."));
+            LocalReports.Event("classic.window-timeout");
+            throw new ChatError(L.Pick("Окно Classic не отвечает. Ответ не отправлен.",
+                "The Classic window is not responding. No reply was sent."));
         }
         finally
         {

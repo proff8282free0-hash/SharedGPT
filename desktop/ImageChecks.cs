@@ -187,15 +187,26 @@ public partial class MainWindow
         snapshot("chat-image-large");
         var view = imageViewport ?? throw new Exception("missing PNG viewport");
         CheckImagePan(view);
-        Dismiss();
+        int index = messages.IndexOf(entry.Message);
+        var oldButton = entry.Button;
+        var oldPicture = enlargedImage;
+        messages.RemoveAt(index);
+        try { RenderFeed(true); }
+        finally { messages.Insert(index, entry.Message); }
+        if (entry.Thumb != null || oldButton?.Content != null || oldPicture?.Source != null ||
+            viewedImage != null || session.Entries.ContainsKey(posted.Id) || CurrentImage(session, entry))
+            throw new Exception("Removed message retained a PNG preview");
         if (imageLayer != null || enlargedImage != null || imageViewport != null || view.Dragging ||
             view.Scroll.IsMouseCaptured || view.CanPan || Shade.Children.Count != 1 ||
             Shade.Children[0].Visibility != Visibility.Visible || !Shell.IsEnabled)
             throw new Exception("PNG did not close");
+        RenderFeed(true);
+        await InView();
+        entry = session.Entries[posted.Id];
         var opening = OpenChatImage(session, entry);
         ClearChatImages();
         await opening;
-        if (chatImages != null || imageLayer != null || enlargedImage != null || imageViewport != null || entry.Thumb != null ||
+        if (chatImages != null || imageLayer != null || viewedImage != null || enlargedImage != null || imageViewport != null || entry.Thumb != null ||
             entry.Button != null || CurrentImage(session, entry) || session.Entries.Count != 0)
             throw new Exception("room reset retained a PNG or accepted a late preview");
         RenderFeed(true);

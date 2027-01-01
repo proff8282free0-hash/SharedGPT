@@ -38,6 +38,8 @@ function run(cmd, args) {
 
 let port;
 const server = createServer(async (req, res) => {
+  let endpoint = "unknown";
+  let responseStatus = null;
   try {
     const route = req.url.split("?")[0];
     const allowed = route === "/api/files" ? ["POST", "GET"].includes(req.method)
@@ -46,6 +48,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
+    endpoint = route; // Only the literal, allow-listed path, never query parameters.
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const headers = { ...req.headers };
@@ -53,16 +56,29 @@ const server = createServer(async (req, res) => {
     const response = await worker.dispatchFetch("http://" + host + ":" + port + req.url, {
       method: req.method, body: req.method === "POST" ? Buffer.concat(chunks) : undefined, headers, redirect: "manual",
     });
+    responseStatus = response.status;
     const outgoing = {};
     for (const k of ["content-type", "content-length", "content-disposition", "cache-control", "x-content-type-options", "cross-origin-resource-policy"]) {
       const value = response.headers.get(k);
       if (value !== null) outgoing[k] = value;
     }
+    // If the request was canceled while dispatchFetch ran, pipeline() may
+    // reject before attaching its reader. Release the Worker body explicitly.
+    if (res.destroyed || res.writableEnded) {
+      if (response.body) await response.body.cancel();
+      return;
+    }
     res.writeHead(response.status, outgoing);
     if (response.body) await pipeline(Readable.fromWeb(response.body), res);
     else res.end();
   } catch (e) {
-    console.error("Local dispatch failed", e.message);
+    const code = e?.code;
+    console.error("Local dispatch failed", JSON.stringify({
+      endpoint, code: typeof code === "string" && /^(?:ERR_[A-Z_]{1,60}|ECONNRESET|EPIPE)$/.test(code) ? code : "other",
+      responseStatus, requestComplete: req.complete, headersSent: res.headersSent,
+      responseDestroyed: res.destroyed, responseFinished: res.writableFinished,
+      socketDestroyed: req.socket?.destroyed,
+    }));
     if (!res.headersSent) res.writeHead(502).end();
     else res.destroy();
   }
@@ -90,6 +106,10 @@ try {
     }
   }
 } finally {
+  // A canceled parallel download can leave a local adapter connection open
+  // after the client exits. Only tear down sockets of this isolated test server.
   server.close();
+  server.closeAllConnections();
   await worker.dispose();
+  console.log("Closed local HTTP adapter and Worker.");
 }

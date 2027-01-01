@@ -107,26 +107,8 @@ public partial class MainWindow
         var steps = new List<GuideStep>
         {
             new(c.Start, T("Два способа работать вместе", "Two ways to work together"),
-                T("В разделе «Свои помощники» вы решаете, кто будет помогать вам с входящими запросами. В разделе «Задание участнику» можно попросить о помощи другого человека. Для отправки подключать своего помощника не нужно.",
-                  "Use “My assistants” to handle incoming requests. Use “Task for a member” to ask someone else for help. You can send a task without connecting an assistant of your own.")),
-            new(c.Codex, T("Ваш Codex", "Your Codex"),
-                codex
-                    ? T("Codex подключён к этой беседе. В личном сообщении нажмите «Проверить задание». Сверьте автора и текст. Запуск расходует ваш лимит. Чтобы прекратить приём, нажмите «Отключить Codex».",
-                        "Codex is connected to this chat. Select “Review task” in the private message. Check the sender and text. Running the task uses your quota. Choose “Disconnect Codex” to stop receiving tasks.")
-                    : T("Нажмите «Подключить Codex», если хотите принимать запросы в этой беседе. В личном сообщении откройте «Проверить задание». Сверьте автора и текст. Запуск передаст текст облачной модели и использует ваш лимит.",
-                        "Select “Connect Codex” to handle requests here. Open “Review task” in the private message. Check the sender and text. Running the task sends the text to the cloud model and uses your quota.")),
-            new(c.Codex, T("Кто увидит ответ?", "Who sees the reply?"),
-                T("Чтобы проверить и исправить ответ, оставьте отметку об автоответе пустой. После проверки нажмите «Отправить автору». Если разрешите автоответ, программа отправит результат лично автору этого задания.",
-                  "Leave auto-reply unchecked to review and edit the result first. Select “Send to author” when ready. With auto-reply enabled, the reply goes privately to this task’s author.")),
-            new(c.Trust is { Visibility: Visibility.Visible } revoke && Shade.IsAncestorOf(revoke) ? revoke : c.Codex,
-                T("Разрешение на будущие задачи", "Permission for future tasks"),
-                T($"В задании без файла можно разрешить Codex принять до {AgentTrustSession.Limit} новых личных текстовых задач от одного автора. Автоответ включается отдельно. Чтобы снова проверять каждый запрос, нажмите «Отозвать» под названием чата.",
-                  $"When reviewing a task without a file, you can let Codex run up to {AgentTrustSession.Limit} new private text tasks from this sender. Auto-reply needs separate approval. Choose “Revoke” below the chat title to review each request again.")),
-            new(c.Classic, T("Ваш Classic", "Your Classic"),
-                T((classic ? "Classic уже подключён. " : "Нажмите «Подключить Classic». ") +
-                    "Проверьте задание и нажмите «Скопировать и открыть Classic». Откройте новый чат. По подсказке панели вставьте текст (Ctrl + V) и нажмите Enter. Программа получит только ответ на этот запрос.",
-                  (classic ? "Classic is connected. " : "Select “Connect Classic”. ") +
-                    "Review the task and select “Copy and open Classic”. Open a new chat. When prompted, paste the task (Ctrl + V) and press Enter. SharedGPT takes only the reply to that request.")),
+                T("«Входящие» и «Исходящие» всегда доступны сверху. Откройте задачу или вернитесь к своему ответу. Новое задание оформите ниже.",
+                  "Inbox and Sent are always at the top. Open a task or return to your reply. Create a new task below.")),
             new(c.Recipient, T("Кому вы пишете?", "Who should receive the task?"),
                 c.Recipient.Items.Count == 0
                     ? T("В списке пока нет других участников. Закройте окно заданий и пригласите человека в беседу. Когда он войдёт, снова откройте «Задания ИИ» и выберите его в поле «Кому».",
@@ -137,11 +119,29 @@ public partial class MainWindow
                 T("Выберите Codex или Classic собеседника. Например, попросите составить план по заметкам. Можно прикрепить один текстовый файл TXT, MD, JSON или CSV в кодировке UTF-8 до 32 КиБ.",
                   "Choose the recipient’s Codex or Classic. For example, ask it to turn notes into a plan. You may attach one UTF-8 text file up to 32 KiB in TXT, MD, JSON or CSV format.")),
             new(c.Engine, T("Если нужна помощь на ПК", "For help with a PC"),
-                T("Выберите «Помощь на ПК · Codex» и опишите проблему на компьютере получателя. Здесь принимается только текст. Собеседник сам решит, открыть ли запрос в своём Codex. Сообщение не даёт вам доступ к его компьютеру.",
-                  "Choose “PC help · Codex” and describe the problem on the recipient’s computer. Use text only. The recipient decides whether to open the request in Codex. The message gives you no access to their computer.")),
+                T("«Сверить файлы» проверяет согласованный список. «Перенести по образцу» требует разового разрешения на точный список. Для установки Codex подготовит инструкцию, владелец сам проверит результат. «Помощь на ПК» откроет черновик у собеседника.",
+                  "Check file layout compares an approved list. Apply file layout needs one-time permission for the exact list. For setup, Codex gives instructions and the owner checks the result. PC help opens a draft for your partner.")),
             new(Confirm, T("Подготовьте черновик", "Prepare a draft"),
                 T("«Создать черновик» вернёт вас в беседу. Оставьте первую строку с именем помощника как есть. Со второй строки напишите просьбу. Проверьте адресата и нажмите на стрелку отправки, когда всё готово.",
                   "“Create draft” takes you back to the chat. Keep the assistant tag on the first line. Write your request on the second line. Check the recipient, then select the send arrow when you’re ready.")),
+            new(c.Codex, T("Ваш Codex", "Your Codex"),
+                codex
+                    ? T("Codex подключён к этой беседе. В личном сообщении нажмите «Проверить задание». Сверьте автора и текст. Запуск расходует ваш лимит. Чтобы прекратить приём, нажмите «Отключить Codex».",
+                        "Codex is connected to this chat. Select “Review task” in the private message. Check the sender and text. Running the task uses your quota. Choose “Disconnect Codex” to stop receiving tasks.")
+                    : T("Нажмите «Подключить Codex». В личном сообщении или во «Входящих» откройте «Проверить задание». Сверьте автора и текст. Запуск передаст текст облачной модели и использует ваш лимит.",
+                        "Select “Connect Codex”. Open “Review task” in the private message or Inbox. Check the sender and text. Running the task sends the text to the cloud model and uses your quota.")),
+            new(c.Codex, T("Кто увидит ответ?", "Who sees the reply?"),
+                T("Чтобы проверить и исправить ответ, оставьте отметку об автоответе пустой. После проверки нажмите «Отправить автору». Если разрешите автоответ, программа отправит результат лично автору этого задания.",
+                  "Leave auto-reply unchecked to review and edit the result first. Select “Send to author” when ready. With auto-reply enabled, the reply goes privately to this task’s author.")),
+            new(c.Trust is { Visibility: Visibility.Visible } revoke && Shade.IsAncestorOf(revoke) ? revoke : c.Codex,
+                T("Разрешение на будущие задачи", "Permission for future tasks"),
+                T($"Подключите Codex. Выберите участника в поле «Кому» и нажмите «Разрешить задания от участника». До {AgentTrustSession.Limit} задач без ограничения по времени. Отдельно выберите ответы, вложения и сверку. «Отозвать» под названием чата остановит обработку.",
+                  $"Connect Codex. Choose a member under To and select Allow tasks from this member. Up to {AgentTrustSession.Limit} tasks with no time limit. Approve replies, attachments and layout checks separately. Revoke below the chat title stops processing.")),
+            new(c.Classic, T("Ваш Classic", "Your Classic"),
+                T((classic ? "Classic уже подключён. " : "Нажмите «Подключить Classic». ") +
+                    "Проверьте задание и нажмите «Скопировать и открыть Classic». Откройте новый чат. По подсказке панели вставьте текст (Ctrl + V) и нажмите Enter. Программа получит только ответ на этот запрос.",
+                  (classic ? "Classic is connected. " : "Select “Connect Classic”. ") +
+                    "Review the task and select “Copy and open Classic”. Open a new chat. When prompted, paste the task (Ctrl + V) and press Enter. SharedGPT takes only the reply to that request.")),
             new(Alternate, T("Если пока не готовы", "If you need more time"),
                 T("Нажмите «Отмена», чтобы вернуться в чат без нового задания. Текст, который вы уже набрали в беседе, останется на месте. Когда будете готовы, снова откройте «Задания ИИ» и выберите адресата.",
                   "Choose “Cancel” to go back to the chat without creating a task. Text you already typed in the conversation stays in place. When ready, reopen “AI tasks” and select the recipient.")),

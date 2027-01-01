@@ -1,6 +1,6 @@
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { checkViewer } from "../checkViewer";
-import { ApiError, deviceIdentity, execute, id, issueCode, redeem, siteOrigin } from "../../../lib/chat";
+import { ApiError, deviceIdentity, execute, forwardOwnFile, id, issueCode, redeem, siteOrigin } from "../../../lib/chat";
 import { assistantDownload, transferFile } from "../../../lib/files";
 
 const headers = {
@@ -58,6 +58,8 @@ async function dispatch(request: Request) {
     const me = await deviceIdentity(auth, input.action === "logout");
     if (input.action === "history") checkViewer(request, me.id);
     if (input.action === "logout") return { ok: true };
+    if (input.action === "home") return { ...await execute(me, input, "chat"), canForwardOwnFile: true };
+    if (input.action === "forwardOwnFile") return forwardOwnFile(me, input);
     if (input.action === "issueCode" || input.action === "redeem")
       throw new ApiError(403, "Повторно войдите через браузер.");
     if (input.action === "assistantTransfer") {
@@ -85,7 +87,7 @@ async function dispatch(request: Request) {
   if (input.action === "history") checkViewer(request, me?.id);
   if (input.action === "issueCode") return issueCode(me);
   if (input.action === "assistantSend" || input.action === "assistantTransfer" ||
-      input.action === "assistantDownload" || input.action === "logout")
+      input.action === "assistantDownload" || input.action === "forwardOwnFile" || input.action === "logout")
     throw new ApiError(401, "Необходим вход в программе.");
   return execute(me, input, "chat");
 }

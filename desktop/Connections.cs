@@ -12,7 +12,10 @@ internal static partial class CodexSetup
 {
     // Match the publisher as well as the app name. Ignore the current directory and PATH.
     private const string Family = "OpenAI.Codex_2p2nqsd0c76g0";
-    private const string BridgeHash = "97D48C7E0C82537EE6A57A0D042CE22B74474E3AAAA34BA174E8C3BE87EC0438";
+    private const string BridgeHash = "7EE7682A9653B24CA9EFC628CDBA095B71892F9E6DB7BEC096FB8E24C280361B";
+    private const string Preview13BridgeHash = "356292E8259FC13B335C8DA21FE6B1A757AE7BC8ACE8B5ABB413C0ED81246C07";
+    private const string Preview6To12BridgeHash = "6CA9D8656311843CD607CDEFD406A468CD84850A188F8C02DABBE24B5041F101";
+    private const string Stable182BridgeHash = "97D48C7E0C82537EE6A57A0D042CE22B74474E3AAAA34BA174E8C3BE87EC0438";
     private const string LegacyBridgeHash = "3AAE188FA5FAF4C5F46E4766FB9710A4438270B6BDB6BE0F931874124E2BB12F";
     private const string PreviousBridgeHash = "5B39E49E3878EEDF6EDB9859220AE96CADABAEDB6B3C4D81662CB87508887EC2";
     private const int MoreSpace = 122;
@@ -24,7 +27,9 @@ internal static partial class CodexSetup
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetPackagePathByFullName(string packageFullName, ref uint pathLength, StringBuilder? path);
 
-    internal static string? Locate()
+    internal static string? Locate() => Installed()?.Path;
+
+    internal static CodexCompatibility.Installation? Installed()
     {
         uint count = 0, chars = 0;
         if (GetPackagesByPackageFamily(Family, ref count, null, ref chars, IntPtr.Zero) != MoreSpace ||
@@ -34,26 +39,30 @@ internal static partial class CodexSetup
         try
         {
             if (GetPackagesByPackageFamily(Family, ref count, packageNames, ref chars, buffer) != 0) return null;
+            CodexCompatibility.Installation? latest = null;
             foreach (var pointer in packageNames)
             {
                 string? packageName = Marshal.PtrToStringUni(pointer);
                 if (packageName == null) continue;
+                var parts = packageName.Split('_');
+                if (parts.Length < 2 || !Version.TryParse(parts[1], out var version) || version.Revision < 0 ||
+                    (latest != null && latest.Package >= version)) continue;
                 uint size = 0;
                 if (GetPackagePathByFullName(packageName, ref size, null) != MoreSpace || size is 0 or > 32768) continue;
                 var path = new StringBuilder((int)size);
                 if (GetPackagePathByFullName(packageName, ref size, path) != 0) continue;
                 var cli = Path.Combine(path.ToString(), "app", "resources", "codex.exe");
-                if (Path.IsPathFullyQualified(cli) && File.Exists(cli)) return cli;
+                if (Path.IsPathFullyQualified(cli) && File.Exists(cli)) latest = new(cli, version);
             }
+            return latest;
         }
         finally { Marshal.FreeHGlobal(buffer); }
-        return null;
     }
 
     internal static bool Verified(Stream file, bool previous = false)
     {
         string digest = Convert.ToHexString(SHA256.HashData(file));
-        return digest == BridgeHash || (previous && digest is LegacyBridgeHash or PreviousBridgeHash);
+        return digest == BridgeHash || (previous && digest is Preview13BridgeHash or Preview6To12BridgeHash or LegacyBridgeHash or PreviousBridgeHash or Stable182BridgeHash);
     }
 
     private const string Server = "shared-gpt-chat";
@@ -68,7 +77,7 @@ internal static partial class CodexSetup
         "Could not verify the module path. Check shared-gpt-chat in Codex MCP settings and try connecting again."));
 
     // Only the exact, enabled stdio shape emitted for our default CLI registration is eligible.
-    private static string RegisteredPath(string json)
+    private static string RegisteredPath(string json, string? currentBridge = null)
     {
         try
         {
@@ -80,13 +89,21 @@ internal static partial class CodexSetup
                     "The shared-gpt-chat connection is disabled. Enable it in Codex MCP settings and try again."));
             var transport = entry.GetProperty("transport");
             if (entry.EnumerateObject().Count() != 8 || entry.GetProperty("enabled").ValueKind != JsonValueKind.True ||
-                new[] { "disabled_reason", "enabled_tools", "disabled_tools", "startup_timeout_sec", "tool_timeout_sec" }
+                new[] { "disabled_reason", "enabled_tools", "disabled_tools", "startup_timeout_sec" }
                     .Any(name => entry.GetProperty(name).ValueKind != JsonValueKind.Null) ||
                 transport.EnumerateObject().Count() != 6 || transport.GetProperty("type").GetString() != "stdio" ||
                 transport.GetProperty("args").GetArrayLength() != 0 || transport.GetProperty("env_vars").GetArrayLength() != 0 ||
                 transport.GetProperty("env").ValueKind != JsonValueKind.Null || transport.GetProperty("cwd").ValueKind != JsonValueKind.Null)
                 throw Custom();
-            return transport.GetProperty("command").GetString() ?? throw Custom();
+            string path = transport.GetProperty("command").GetString() ?? throw Custom();
+            // The longer file-transfer timeout is allowed only for a matching, pinned module.
+            // Never migrate a customized entry or discard any configuration options.
+            var timeout = entry.GetProperty("tool_timeout_sec");
+            if (timeout.ValueKind != JsonValueKind.Null &&
+                (currentBridge == null || !string.Equals(path, currentBridge, StringComparison.OrdinalIgnoreCase) ||
+                 timeout.ValueKind != JsonValueKind.Number || !timeout.TryGetDouble(out double seconds) || seconds != 600))
+                throw Custom();
+            return path;
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { throw Custom(); }
     }
@@ -186,37 +203,48 @@ internal static partial class CodexSetup
             RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
         };
         foreach (string arg in args) start.ArgumentList.Add(arg);
-        using var process = Process.Start(start) ?? throw Unconfirmed();
+        string stage = args switch
+        {
+            ["mcp", "get", ..] => "connect-get",
+            ["mcp", "add", ..] => "connect-add",
+            _ => "bridge"
+        };
+        using var process = CodexCompatibility.Start(start, stage);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         try
         {
             var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
             await Task.WhenAll(output, process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token),
                 process.WaitForExitAsync(deadline.Token)).WaitAsync(deadline.Token);
-            return process.ExitCode == 0 ? await output : null;
+            if (process.ExitCode == 0) return await output;
+            // "mcp get" also returns non-zero for a missing entry on first connect.
+            if (stage == "connect-get")
+            {
+                LocalReports.Codex(stage, "exit", code: process.ExitCode);
+                return null;
+            }
+            throw CodexCompatibility.Error(stage, "exit", code: process.ExitCode);
         }
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            throw new ChatError(L.Pick("Нет ответа от Codex. Проверьте раздел MCP в настройках Codex.",
-                "Codex did not respond. Check the MCP section of your Codex settings."));
+            throw CodexCompatibility.Error(stage, "timeout");
         }
     }
 
     // Called only by the two explicit confirmation buttons. No setup work at startup.
-    internal static Task<Move?> Connect(Move? confirmed = null)
+    internal static async Task<Move?> Connect(ClientSettings settings, Move? confirmed = null)
     {
-        var cli = Locate() ?? throw new ChatError(L.Pick("Приложение Codex для Windows не найдено. Если у вас только командная строка Codex, запустите «Подключить Codex.cmd» из архива.",
-            "Could not find Codex for Windows. If you only use the Codex CLI, run “Connect Codex.cmd” from the extracted folder."));
-        return ConnectCore(cli, Path.Combine(AppContext.BaseDirectory, FileName), confirmed);
+        using var app = await Task.Run(() => CodexExecutable.Open(settings, false, CancellationToken.None));
+        return await ConnectCore(app.Path, Path.Combine(AppContext.BaseDirectory, FileName), confirmed);
     }
 
     private static async Task<Move?> ConnectCore(string cli, string bridge, Move? confirmed)
     {
         using var destination = LockBridge(bridge, false);
         var entry = await Invoke(cli, "mcp", "get", Server, "--json");
-        string? previous = entry == null ? null : RegisteredPath(entry);
+        string? previous = entry == null ? null : RegisteredPath(entry, bridge);
         if (confirmed == null && (previous == null || string.Equals(previous, bridge, StringComparison.OrdinalIgnoreCase)))
         {
             // First-time and repeat connections retain the pinned bridge's own conflict checks.
@@ -255,7 +283,7 @@ public partial class MainWindow
 
     private async Task ConnectCodex(CodexSetup.Move? confirmed)
     {
-        var move = await CodexSetup.Connect(confirmed);
+        var move = await CodexSetup.Connect(preferences.Copy(), confirmed);
         if (move != null)
         {
             Dialog(L.Pick("Перенести подключение Codex?", "Move the Codex connection?"),

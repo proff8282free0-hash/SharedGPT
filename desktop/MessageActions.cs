@@ -120,8 +120,8 @@ public partial class MainWindow
             string label = L.Pick("Действия с сообщением", "Message actions");
             var more = new Button
             {
-                Style = Look("Bare"), Content = "…", FontSize = 17, MinHeight = 24, MinWidth = 28,
-                Padding = new Thickness(4, 0, 4, 2), Margin = new Thickness(5, -2, -6, -2),
+                Style = Look("Bare"), Content = "…", FontSize = 17, MinHeight = 28, MinWidth = 30,
+                Padding = new Thickness(4, 0, 4, 3), Margin = new Thickness(4, -2, -4, -2),
                 ToolTip = label, ContextMenu = menu
             };
             AutomationProperties.SetName(more, label);
@@ -132,16 +132,6 @@ public partial class MainWindow
             };
             DockPanel.SetDock(more, Dock.Right);
             header.Children.Add(more);
-        }
-        if (message.EditedAt is > 0)
-        {
-            var mark = new TextBlock
-            {
-                Text = L.Pick("изменено", "edited"), Style = Look("Small"), FontSize = 12,
-                Margin = new Thickness(6, 0, 0, 0)
-            };
-            DockPanel.SetDock(mark, Dock.Right);
-            header.Children.Add(mark);
         }
     }
 
@@ -207,7 +197,7 @@ public partial class MainWindow
             Dialog(L.Pick("Удалить сообщение?", "Delete message?"), warning, L.Pick("Удалить", "Delete"), () => Commit());
             People.Children.Add(new TextBlock { Text = target, Style = Look("Small") });
             if (message.Text.Length > 0)
-                People.Children.Add(new TextBlock { Text = Short(message.Text, 240), Margin = new Thickness(0, 7, 0, 0) });
+                People.Children.Add(new TextBlock { Text = Short(message.Text, 240), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0) });
             PeopleScroll.Visibility = Visibility.Visible;
             PeopleScroll.ScrollToTop();
             Alternate.Focus();

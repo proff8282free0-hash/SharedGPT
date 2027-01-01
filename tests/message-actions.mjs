@@ -295,7 +295,72 @@ await remove(app, updated, 200, vault.id);
 await inaccessible(bob, saved.file.id);
 await checkHistory(app, [], 2, vault.id);
 await chat(bob, "send", vaultDraft, 409);
+
+// An authenticated desktop can resend its own bytes. Neither a visible message
+// from another participant nor a copy made by the AI is an upload by this app.
+assert.equal((await chat(app, "home")).canForwardOwnFile, true);
+assert.equal((await chat(bob, "home")).canForwardOwnFile, undefined);
+const inVault = await start(app, upload(vault.id, null));
+await part(app, inVault.uploadId);
+const { message: own } = await finish(app, inVault.uploadId);
+const repeat = draft(room.id, "Повтор", { recipientId: recipient.id, fileId: own.file.id });
+const resend = (input, expected) => chat(app, "forwardOwnFile", input, expected);
+for (const user of [{}, bob]) await chat(user, "forwardOwnFile", repeat, 401);
+await chat(app, "send", repeat, 400);
+for (const invalid of [{ recipientId: undefined }, { file }, { source: "ai" }, { fileId: null }])
+  await resend({ ...repeat, ...invalid }, 400);
+await resend({ ...repeat, recipientId: other.id }, 403);
+for (const permissions of [{ files: false }, { direct: false }, { ai: false }]) {
+  await restrict(permissions);
+  await resend({ ...repeat, text: permissions.ai === false ? "[SharedGPT:Codex]\nВопрос" : repeat.text }, 403);
+}
+await restrict({});
+const missing = { missingReference: true };
+for (const recipientId of [null, author.id]) {
+  const { message: theirs } = await chat(carol, "send", draft(room.id, "", { recipientId, file }));
+  await chat(app, "download", { fileId: theirs.file.id });
+  assert.deepEqual(await resend({ ...repeat, fileId: theirs.file.id }), missing);
+  const { message: aiCopy } = await chat(app, "assistantSend",
+    draft(vault.id, "", { recipientId: "@all", fileId: theirs.file.id }));
+  assert.deepEqual(await resend({ ...repeat, fileId: aiCopy.file.id }), missing);
+}
+const [a, b] = await Promise.all([resend(repeat), resend(repeat)]);
+assert.deepEqual(a, b);
+assert.equal(a.message.source, "chat");
+assert.equal(a.message.recipientId, recipient.id);
+assert.notEqual(a.message.file.id, own.file.id);
+await inaccessible(owner, a.message.file.id);
+await resend({ ...repeat, recipientId: null }, 409);
+await start(app, { ...upload(room.id, recipient.id), requestId: repeat.requestId }, 409);
+const pending = upload(room.id, recipient.id);
+const reserved = await start(app, pending);
+await resend({ ...repeat, requestId: pending.requestId }, 409);
+await json(app, "/api/files", { action: "abort", uploadId: reserved.uploadId });
+const racing = upload(room.id, recipient.id);
+const [started, copiedAgain] = await Promise.all([
+  start(app, racing, [200, 409]),
+  resend({ ...repeat, requestId: racing.requestId }, [200, 409]),
+]);
+assert.notEqual(!!started.uploadId, !!copiedAgain.message);
+if (started.uploadId) await json(app, "/api/files", { action: "abort", uploadId: started.uploadId });
+else await remove(app, copiedAgain.message);
+await remove(app, own, 200, vault.id);
+assert.deepEqual(await resend(repeat), a);
+assert.deepEqual(await chat(carol, "download", { fileId: a.message.file.id }), file);
+const stale = { ...repeat, requestId: randomUUID() };
+assert.deepEqual(await resend(stale), missing);
+const retry = await start(app, { ...upload(room.id, recipient.id), requestId: stale.requestId });
+assert.ok(retry.uploadId);
+await json(app, "/api/files", { action: "abort", uploadId: retry.uploadId });
+const next = await resend(draft(vault.id, "", { recipientId: null, fileId: a.message.file.id }));
+await remove(app, a.message);
+await resend(repeat, 409);
+await inaccessible(carol, a.message.file.id);
+assert.deepEqual(await chat(app, "download", { fileId: next.message.file.id }), file);
+await remove(app, next.message, 200, vault.id);
 await chat(app, "logout");
 await edit(app, saved, "После выхода", 401, vault.id);
+await resend(repeat, 401);
 console.log("PASS 07  Личная папка, граница 12 000 UTF-16, отзыв доступа при удалении и выходе");
-console.log(`PASS 7/7 • ${requests} HTTP • ${origin}`);
+console.log("PASS 08  Повтор своего файла, личная доставка, права, дубликаты и удаление исходника");
+console.log(`PASS 8/8 • ${requests} HTTP • ${origin}`);

@@ -1,6 +1,6 @@
 // node tests/files.mjs 8796 [--full]
 // Run only with an isolated, migrated Worker. The full case uses local R2 space.
-// The client generates and verifies one binary part at a time, never a disk file.
+// Only the small concurrency fixture buffers several parts. --full streams one part at a time.
 import assert from "node:assert/strict";
 import { createCipheriv, createHash, randomUUID } from "node:crypto";
 import { Agent, request } from "node:http";
@@ -26,7 +26,7 @@ const web = name => ({
 });
 const owner = web("owner"), bob = web("bob"), eve = web("eve"), outsider = web("outsider");
 const anon = {};
-const localConnections = new Agent({ keepAlive: true, maxSockets: 2, maxFreeSockets: 1 });
+const localConnections = new Agent({ keepAlive: true, maxSockets: 3, maxFreeSockets: 1 });
 let requests = 0;
 let retries = 0;
 
@@ -68,7 +68,7 @@ async function local(user, path, body) {
   }
   return response;
 }
-async function json(user, path, body, denied = false) {
+async function json(user, path, body, expected = false) {
   const response = await local(user, path, body);
   const status = response.statusCode;
   const index = new URLSearchParams(path.split("?")[1]).get("part");
@@ -82,10 +82,11 @@ async function json(user, path, body, denied = false) {
   }
   assert.match(response.headers["content-type"] ?? "", /application\/json/i, label);
   const value = JSON.parse(Buffer.concat(chunks).toString());
-  if (denied) {
-    assert.ok(denied === true ? status >= 400 && status < 500 : status === denied, `Expected denial: ${label}`);
-    assert.ok(typeof value.error === "string" && value.error.length > 0, label);
-  } else assert.equal(status, 200, `${label}: ${value.error ?? ""}`);
+  // Only deliberate races accept more than one HTTP status.
+  if (Array.isArray(expected)) assert.ok(expected.includes(status), label);
+  else if (expected === true) assert.ok(status >= 400 && status < 500, `Expected denial: ${label}`);
+  else assert.equal(status, expected || 200, `${label}: ${value.error ?? ""}`);
+  if (status !== 200) assert.ok(typeof value.error === "string" && value.error.length > 0, label);
   return value;
 }
 const chat = (u, action, args = {}, denied) => json(u, "/api/chat", { action, ...args }, denied);
@@ -208,47 +209,68 @@ await deniedGet(owner, old.file.id, 1);
 assert.deepEqual(await chat(to, "download", { fileId: old.file.id }), legacy);
 console.log("PASS 02  Отмена, перезапуск, общий файл и совместимость со старой передачей");
 
-async function transfer(size, detailed) {
+async function parallelTransfer() {
+  const size = 6 * partSize + 113;
   const input = draft(size);
   const count = Math.ceil(size / partSize);
   const started = performance.now();
+  const tail = bytesAt(size, count);
+  // Abort concurrently with two different part numbers. Neither a late write nor
+  // a late completion can resurrect this upload or occupy its requestId.
+  const first = await start(from, input);
+  assert.ok(first.uploadId);
+  assert.equal(first.parallelParts, 6);
+  const [, , cancelled] = await Promise.all([
+    part(from, first.uploadId, 1, bytesAt(size, 1), [200, 404, 409]),
+    part(from, first.uploadId, count, tail, [200, 404, 409]),
+    abort(from, first.uploadId),
+  ]);
+  assert.equal(cancelled.ok, true);
+  await complete(from, first.uploadId, 404);
+  await part(from, first.uploadId, count, tail, 404);
+  assert.deepEqual(await history(to), [shared, old]);
+
   const job = await start(from, input);
   const { uploadId } = job;
-  assert.ok(uploadId);
+  assert.ok(uploadId && uploadId !== first.uploadId);
   assert.equal(job.partSize, partSize);
-  const expected = createHash("sha256");
-  const actual = createHash("sha256");
+  assert.equal(job.parallelParts, 6);
   let message;
   try {
-    if (detailed) {
-      assert.equal((await start(bob, input)).uploadId, uploadId);
-      await start(from, { ...input, name: "Другое имя.bin" }, true);
-      for (const user of [anon, owner, to, outsider, wrongOrigin]) {
-        await abort(user, uploadId, true);
-        await complete(user, uploadId, true);
-        await part(user, uploadId, count, bytesAt(size, count), true);
-      }
-      await part(from, uploadId, 0, smallBytes, true);
-      await part(from, uploadId, count + 1, smallBytes, true);
-      await part(from, uploadId, 1, smallBytes, true);
-      await part(from, uploadId, count, smallBytes, true);
+    const replay = await start(bob, input);
+    assert.equal(replay.uploadId, uploadId);
+    assert.equal(replay.partSize, partSize);
+    assert.equal(replay.parallelParts, 6);
+    await start(from, { ...input, name: "Другое имя.bin" }, true);
+    for (const user of [anon, owner, to, outsider, wrongOrigin]) {
+      await abort(user, uploadId, true);
+      await complete(user, uploadId, true);
+      await part(user, uploadId, count, tail, true);
     }
-    for (let n = 1; n <= count; n++) {
+    await part(from, uploadId, 0, smallBytes, true);
+    await part(from, uploadId, count + 1, smallBytes, true);
+    await part(from, uploadId, 1, smallBytes, true);
+    await part(from, uploadId, count, smallBytes, true);
+
+    // The short tail arrives first. One duplicate may race the lock, but a
+    // settled replay must match the stored digest even after a conflict.
+    const same = await Promise.all([from, bob].map(user => part(user, uploadId, count, tail, [200, 409])));
+    assert.ok(same.some(result => result.ok === true));
+    const changed = Buffer.from(tail);
+    changed[0] ^= 1;
+    await part(from, uploadId, count, changed, 409);
+    assert.equal((await part(bob, uploadId, count, tail)).ok, true);
+    await complete(from, uploadId, 409);
+    assert.deepEqual(await history(to), [shared, old]);
+
+    await Promise.all([6, 3, 4, 1, 5, 2].map(async n => {
       const data = bytesAt(size, n);
-      expected.update(data);
-      assert.equal((await retryPart(`POST ${n}`, () => part(from, uploadId, n, data))).ok, true, `POST part ${n}`);
-      if (detailed && n === 1) {
-        assert.equal((await part(bob, uploadId, n, data)).ok, true);
-        await complete(from, uploadId, 409);
-        assert.deepEqual(await history(to), [shared, old]);
-      }
-      if (n % 100 === 0) console.log(`POST ${n}/${count} • ${seconds(started)} s`);
-    }
-    if (detailed) {
-      await complete(owner, uploadId, true);
-      await complete(to, uploadId, true);
-      assert.deepEqual(await history(to), [shared, old]);
-    }
+      const ack = await retryPart(`POST ${n}`, () => part(from, uploadId, n, data));
+      assert.equal(ack.ok, true, `POST part ${n}`);
+    }));
+    await complete(owner, uploadId, true);
+    await complete(to, uploadId, true);
+    assert.deepEqual(await history(to), [shared, old]);
     ({ message } = await complete(from, uploadId));
   } catch (error) {
     await abort(from, uploadId).catch(() => {});
@@ -273,26 +295,22 @@ async function transfer(size, detailed) {
   await deniedGet(to, file.id, count + 1);
   await chat(from, "download", { fileId: file.id }, 413);
   await chat(owner, "download", { fileId: file.id }, true);
-  for (let n = 1; n <= count; n++) {
-    await retryPart(`GET ${n}`, () => download(to, file, bytesAt(size, n), n, actual));
-    if (n % 100 === 0) console.log(`GET ${n}/${count} • ${seconds(received)} s`);
-  }
-  const digest = expected.digest("hex");
+  await Promise.all([2, 3, 5, 6, 4, 1].map(n => retryPart(`GET ${n}`, () => download(to, file, bytesAt(size, n), n))));
+  await download(bob, file, tail, count);
+  const bytes = Buffer.concat(Array.from({ length: count }, (_, i) => bytesAt(size, i + 1)));
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const actual = createHash("sha256");
+  await download(eve, file, bytes, undefined, actual);
   assert.equal(actual.digest("hex"), digest);
   console.log(`GET ${count}/${count} • ${size} bytes • ${seconds(received)} s • SHA256 ${digest}`);
-  if (detailed) {
-    const bytes = Buffer.concat(Array.from({ length: count }, (_, i) => bytesAt(size, i + 1)));
-    await download(eve, file, bytes);
-    await download(bob, file, bytesAt(size, count), count);
-  }
   assert.deepEqual(await history(owner), [shared]);
   return message;
 }
-const medium = await transfer(2 * partSize + 113, true);
+const medium = await parallelTransfer();
 const visible = [shared, old, medium];
 assert.deepEqual(await history(to), visible);
 assert.deepEqual(await history(bob), visible);
-console.log("PASS 03  Личный файл, неверные части, преждевременная сборка, повторы без дубликатов, поток и части");
+console.log("PASS 03  Шесть параллельных частей, отмена, повторы, конфликт SHA, порядок, приватность и поток");
 
 // Device transports have the same AI authority, isolated from ordinary sends.
 const deviceAI = (user, transfer, denied) => chat(user, "assistantTransfer", { transfer }, denied);
@@ -354,9 +372,9 @@ const localResult = await chat(to, "assistantDownload", { fileId: localCopy.file
 assert.ok(Buffer.from(localResult.data, "base64").equals(smallBytes));
 const mediumRef = { fileId: medium.file.id };
 const summary = await chat(to, "assistantDownload", mediumRef);
-assert.ok(summary.id === medium.file.id && summary.parts === 3 && summary.size === medium.file.size && !summary.data);
-const tail = await chat(to, "assistantDownload", { ...mediumRef, part: 3 });
-assert.ok(Buffer.from(tail.data, "base64").equals(bytesAt(medium.file.size, 3)));
+assert.ok(summary.id === medium.file.id && summary.parts === 7 && summary.size === medium.file.size && !summary.data);
+const tail = await chat(to, "assistantDownload", { ...mediumRef, part: summary.parts });
+assert.ok(Buffer.from(tail.data, "base64").equals(bytesAt(medium.file.size, summary.parts)));
 assert.deepEqual(await history(owner), [shared]);
 console.log("PASS 04  Сеансы программы и ИИ, двоичные части, личная папка, передача с новым ID");
 

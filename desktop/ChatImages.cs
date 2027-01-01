@@ -144,6 +144,7 @@ internal sealed partial class ChatService
         {
             ct.ThrowIfCancellationRequested();
             var chunk = await GetPart(file.Id, part, PartLength(file.Size, offset), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             chunk.CopyTo(result, offset);
             offset += chunk.Length;
         }
@@ -178,6 +179,7 @@ public partial class MainWindow
     private ImageSession? chatImages;
     private readonly SemaphoreSlim imageDecoder = new(1, 1);
     private Grid? imageLayer;
+    private PreviewEntry? viewedImage;
     private CancellationTokenSource? viewerStop;
     private Image? enlargedImage;
     private ImageViewport? imageViewport;
@@ -217,6 +219,7 @@ public partial class MainWindow
                 picture.Height = actual ? height : double.NaN;
                 zoom.Content = actual ? L.Pick("Вписать", "Fit") : "100%";
                 zoom.ToolTip = actual ? L.Pick("Вписать в окно", "Fit to window") : L.Pick("Исходный размер", "Actual size");
+                AutomationProperties.SetName(zoom, (string)zoom.ToolTip);
                 Refresh();
             };
             scroll.Background = Brushes.Transparent;
@@ -268,7 +271,8 @@ public partial class MainWindow
             if (Scroll.Focusable == CanPan) return;
             Scroll.Focusable = CanPan;
             Scroll.Cursor = CanPan ? Cursors.Hand : null;
-            info.Text = CanPan ? metadata + "  ·  " + hint : metadata;
+            info.Text = CanPan ? metadata + L.Pick("  ·  Перетаскивание, стрелки, колесо", "  ·  Drag, arrows, wheel") : metadata;
+            info.ToolTip = CanPan ? hint : null;
             AutomationProperties.SetHelpText(Scroll, CanPan ? hint : "");
         }
 
@@ -354,8 +358,14 @@ public partial class MainWindow
         var keep = messages.Where(m => m.File != null).ToHashSet();
         foreach (var entry in chatImages.Entries.Values)
         {
+            if (!keep.Contains(entry.Message))
+            {
+                if (entry == viewedImage) Dismiss();
+                if (entry.Button != null) entry.Button.Content = null;
+                entry.Thumb = null;
+                chatImages.Entries.Remove(entry.Message.Id);
+            }
             entry.Button = null;
-            if (!keep.Contains(entry.Message)) chatImages.Entries.Remove(entry.Message.Id);
         }
     }
 
@@ -376,9 +386,9 @@ public partial class MainWindow
             session.Entries.Add(message.Id, entry = new PreviewEntry(message));
         var button = new Button
         {
-            Style = Look("Soft"), Width = 308, Height = 178, Padding = new Thickness(4),
-            Margin = new Thickness(0, 8, 0, 0), Background = Color("Surface"), BorderBrush = Color("Outline"),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Stretch,
+            Style = Look("Soft"), MaxWidth = 308, MinWidth = 112, Height = 156, Padding = new Thickness(4),
+            Margin = new Thickness(0, 6, 0, 0), Background = Color("Surface"), BorderBrush = Color("Outline"),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         button.Loaded += (_, _) => QueueImagePreviews();
@@ -412,9 +422,9 @@ public partial class MainWindow
                 Text = label, TextAlignment = TextAlignment.Center, Margin = new Thickness(12),
                 FontSize = 14, Foreground = Color("Muted")
             };
-            AutomationProperties.SetName(button, label);
+            AutomationProperties.SetName(button, entry.File.Name + " · " + label);
             button.IsEnabled = entry.Failed;
-            button.ToolTip = null;
+            button.ToolTip = entry.File.Name + " · " + label;
             return;
         }
         var grid = new Grid();
@@ -509,6 +519,7 @@ public partial class MainWindow
         activePoll?.Cancel();
         HideNotice(null, EventArgs.Empty);
         using var request = CancellationTokenSource.CreateLinkedTokenSource(session.Stop.Token);
+        viewedImage = entry;
         viewerStop = request;
         var close = new Button
         {
@@ -523,6 +534,7 @@ public partial class MainWindow
             Style = Look("Bare"), Content = "100%", Margin = new Thickness(8, 0, 8, 0), IsEnabled = false,
             ToolTip = L.Pick("Исходный размер", "Actual size")
         };
+        AutomationProperties.SetName(zoom, (string)zoom.ToolTip);
         var title = new TextBlock
         {
             Text = entry.File.Name, ToolTip = entry.File.Name, FontWeight = FontWeights.SemiBold,
@@ -544,6 +556,7 @@ public partial class MainWindow
             Content = picture, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
         };
+        AutomationProperties.SetName(scroll, L.Pick("Просмотр изображения", "Image viewer") + " · " + entry.File.Name);
         var status = new TextBlock
         {
             Text = L.Pick("Загрузка изображения…", "Loading image…"), Foreground = Color("Muted"),
@@ -558,7 +571,7 @@ public partial class MainWindow
         DockPanel.SetDock(toolbar, Dock.Top);
         var card = new Border
         {
-            Background = Color("Surface"), Margin = new Thickness(22), Padding = new Thickness(16), CornerRadius = new CornerRadius(16),
+            Background = Color("Surface"), Margin = new Thickness(14), Padding = new Thickness(12), CornerRadius = new CornerRadius(14),
             Child = new DockPanel { Children = { toolbar, surface } }
         };
         imageLayer = new Grid { Background = Brushes.Transparent, Children = { card } };
@@ -601,6 +614,7 @@ public partial class MainWindow
         imageViewport = null;
         viewerStop?.Cancel();
         viewerStop = null;
+        viewedImage = null;
         if (enlargedImage != null) enlargedImage.Source = null;
         enlargedImage = null;
         Shade.Children.Remove(imageLayer);

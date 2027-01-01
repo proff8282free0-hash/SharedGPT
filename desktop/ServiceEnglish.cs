@@ -43,6 +43,8 @@ internal static class ServiceEnglish
         "Этот запрос уже использован для другого сообщения." or
         "Этот запрос уже используется для другого сообщения." => "This request ID belongs to another message.",
         "Этот запрос уже используется для загрузки файла." => "This request ID is already in use for a file upload.",
+        "Проверьте параметры повторной отправки файла." => "Check the file resend details.",
+        "Этот запрос уже используется для другой отправки." => "This request ID belongs to another send.",
 
         "Недопустимое имя файла." => "Invalid file name.",
         "Некорректный файл." => "Invalid file.",

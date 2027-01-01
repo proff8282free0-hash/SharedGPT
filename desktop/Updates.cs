@@ -118,7 +118,8 @@ internal sealed class UpdateClient(HttpClient http, string publicKey, Version cu
         {
             using var response = await GetAsync(Releases + "latest/download/SharedGPT-update.json", limit.Token)
                 .ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            // Only a signed manifest can establish that there is no newer version.
+            response.EnsureSuccessStatusCode();
             await response.Content.LoadIntoBufferAsync(MaxManifest, limit.Token).ConfigureAwait(false);
             var bytes = await response.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false);
             if (bytes.Length > MaxManifest) throw new InvalidDataException();
@@ -158,7 +159,7 @@ internal sealed class UpdateClient(HttpClient http, string publicKey, Version cu
         try
         {
             using var response = await GetAsync(url, limit.Token).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK) throw new HttpRequestException();
+            response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is long length && length != update.Size)
                 throw new InvalidDataException();
             using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
@@ -174,9 +175,16 @@ internal sealed class UpdateClient(HttpClient http, string publicKey, Version cu
                 long total = 0;
                 int percent = 0;
                 progress.Report(0);
-                int read;
-                while ((read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false)) != 0)
+                while (true)
                 {
+                    int read;
+                    try { read = await input.ReadAsync(buffer, limit.Token).ConfigureAwait(false); }
+                    catch (IOException ex)
+                    {
+                        limit.Token.ThrowIfCancellationRequested();
+                        throw new HttpRequestException("Setup download interrupted.", ex);
+                    }
+                    if (read == 0) break;
                     total += read;
                     if (total > update.Size) throw new InvalidDataException();
                     hash.AppendData(buffer, 0, read);

@@ -39,16 +39,15 @@ public partial class MainWindow
                 return;
             }
 
-            if (attachment != null) throw ExistingAttachment();
+            RequireAttachmentDraft(Draft.Text);
             var image = await ChatClipboard.ReadImage(data, format);
             if (closed || room != current || client != account || recipient != selected?.Id) return;
-            if (attachment != null) throw ExistingAttachment();
+            RequireAttachmentDraft(Draft.Text, image);
             long saved = drafts.Values.Sum(d => d.File?.Preview == null ? 0L : d.File.Size);
             if (saved + image.Size > 64L * 1024 * 1024)
                 throw new ChatError(L.Pick("Скриншоты в черновиках занимают больше 64 МиБ. Отправьте или уберите один из них.",
                     "Screenshots in drafts would exceed 64 MiB. Send or remove one first."));
             attachment = image;
-            retry = null;
             DisplayFile();
         }, true);
     }

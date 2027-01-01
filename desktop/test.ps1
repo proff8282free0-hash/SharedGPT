@@ -8,10 +8,10 @@ foreach ($file in 'App.xaml','app.ico','MainWindow.xaml','App.xaml.cs','Connecti
     'ClassicCommand.cs','ClassicDelivery.cs','ClassicMonitor.cs','ClassicSources.cs','ServiceEnglish.cs','Dialogs.cs','MainWindow.xaml.cs',
     'AutoUpdate.cs','ChatImages.cs','ImageChecks.cs','ComputerHelp.cs','MessageActions.cs',
     'PatchPackage.cs','PatchLauncher.cs','PatchClient.cs','PatchClientChecks.cs','PatchInstall.cs','PatchInstallChecks.cs',
-    'Messages.cs','ChatClipboard.cs','Transfers.cs','Updates.cs','RoomApi.cs','RoomManagement.cs','RoomWallpaper.cs','RoomArt.cs',
+    'Messages.cs','DownloadedFiles.cs','DownloadedFileIndex.cs','ChatClipboard.cs','Transfers.cs','TransferPipeline.cs','Updates.cs','RoomApi.cs','RoomManagement.cs','RoomWallpaper.cs','RoomArt.cs',
     'FileDrop.cs','FileDropChecks.cs',
     'Tutorial.cs','Guide.cs','GuideSteps.cs','TaskGuide.cs',
-    'SettingsWindow.cs','Shortcuts.cs','ThemePalette.cs','AgentExecution.cs','AgentTasks.cs','ClassicTask.cs','PeerChecks.cs','AgentTrust.cs','AgentReply.cs','TaskStatus.cs','LocalReports.cs',
+    'SettingsWindow.cs','Shortcuts.cs','ThemePalette.cs','AgentExecution.cs','CodexCompatibility.cs','CodexStandalone.cs','OperationReports.cs','CompatibilityChecks.cs','AgentTasks.cs','TaskInbox.cs','DuoProtocol.cs','DuoPanel.cs','DuoNote.cs','DuoFiles.cs','DuoTools.cs','DuoMachine.cs','DuoMachineUi.cs','DuoSuggestions.cs','DuoFolderUi.cs','DuoSession.cs','DuoChecks.cs','ClassicTask.cs','PeerChecks.cs','AgentTrust.cs','TaskPlan.cs','TrustedPanel.cs','SetupChecklist.cs','LocalLayout.cs','TrustedWork.cs','TrustChecks.cs','AgentReply.cs','TaskStatus.cs','LocalReports.cs',
     'VoiceWave.cs','VoiceWindow.cs','VoiceWhisper.cs','VoiceChecks.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $root $file) -Force
 }
@@ -46,6 +46,9 @@ $proj = @'
   <ItemGroup><Resource Include="app.ico"/></ItemGroup>
 </Project>
 '@
+if ($env:SHARED_GPT_TEST_PREVIEW -eq '1') {
+    $proj = $proj.Replace('SHARED_GPT_SMOKE</DefineConstants>', 'SHARED_GPT_SMOKE;SHARED_GPT_PREVIEW</DefineConstants>')
+}
 [IO.File]::WriteAllText((Join-Path $root 'Smoke.csproj'),$proj.Replace('RELEASE_VERSION',$version),$utf8)
 foreach ($test in 'Smoke.cs','CommandTests.cs','CodexMigrationTests.cs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot ($test + '.txt')) -Destination (Join-Path $root $test) -Force

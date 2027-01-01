@@ -89,6 +89,12 @@ public partial class MainWindow
 
     private void OnWindowKey(object sender, KeyEventArgs e)
     {
+        if (AgentWait.IsVisible && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelAgentTask(sender, e);
+            return;
+        }
         if (working || TutorialOpen || TryStartTaskGuide(e)) return;
         if (e.Key == Key.Escape && Shade.IsVisible) { e.Handled = true; Dismiss(); }
         else if (e.Key == Key.F5 && Shell.IsEnabled && Shell.IsVisible) { e.Handled = true; RefreshRooms(sender, e); }

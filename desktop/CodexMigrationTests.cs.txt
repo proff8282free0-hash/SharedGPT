@@ -44,6 +44,14 @@ internal static partial class CodexSetup
             startup_timeout_sec = (int?)null, tool_timeout_sec = (int?)null
         });
         Check(RegisteredPath(plain) == old);
+        string extended = plain.Replace("\"tool_timeout_sec\":null", "\"tool_timeout_sec\":600");
+        Check(RegisteredPath(extended, old) == old);
+        foreach (var tested in new[] { (extended, old + ".other"), (extended.Replace(":600", ":599"), old) })
+        {
+            bool refused = false;
+            try { RegisteredPath(tested.Item1, tested.Item2); } catch (ChatError) { refused = true; }
+            Check(refused);
+        }
         foreach (string value in new[] {
             "null", "{}", plain.Replace(Server, "not-ours"), plain.Replace("true", "false"),
             plain.Replace("stdio", "http"), plain.Replace("[]", "[\"extra\"]"),

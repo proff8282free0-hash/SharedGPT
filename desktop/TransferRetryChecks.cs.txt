@@ -1,0 +1,292 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+namespace SharedChat;
+
+internal static class TransferRetryChecks
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private const string UploadId = "fixture-upload";
+    private const string FileId = "fixture-file";
+    private const string MessageId = "fixture-message";
+    private static readonly int Limit = ChatService.Limit;
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+
+    private sealed class Fixture(HttpListener listener, byte[] payload)
+    {
+        public ConcurrentDictionary<int, int> Attempts = new();
+        public ConcurrentDictionary<int, byte[]> Stored = new();
+        public ConcurrentDictionary<int, int> Downloads = new();
+        public int Starts, Commits, Messages, Aborts;
+        public string Mode = "normal";
+        public Guid RequestId;
+        public string Name = "fixture.zip";
+        public string Recipient = "recipient";
+        public string Text = "synthetic fixture";
+
+        private async Task Reply(HttpListenerResponse response, int status, object body)
+        {
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(body, Json);
+            response.StatusCode = status;
+            response.ContentType = "application/json";
+            response.ContentLength64 = data.Length;
+            await response.OutputStream.WriteAsync(data);
+        }
+
+        private object Receipt() => new { message = new {
+            id = MessageId, senderId = "sender", recipientId = Recipient, text = Text,
+            createdAt = 1L, file = new { id = FileId, name = Name, size = payload.LongLength }, source = "chat"
+        }};
+
+        private async Task Handle(HttpListenerContext context)
+        {
+            var request = context.Request;
+            var response = context.Response;
+            try
+            {
+                if (request.HttpMethod == "GET")
+                {
+                    Check(request.QueryString["fileId"] == FileId, "wrong download ID");
+                    int part = int.Parse(request.QueryString["part"]!);
+                    var count = Downloads.AddOrUpdate(part, 1, (_, n) => n + 1);
+                    if (part == 2 && count == 1) { await Reply(response, 503, new { error = "fixture outage" }); return; }
+                    byte[] data = Stored[part];
+                    response.StatusCode = 200;
+                    response.ContentType = "application/octet-stream";
+                    response.ContentLength64 = data.Length;
+                    await response.OutputStream.WriteAsync(data);
+                    return;
+                }
+                if (request.QueryString["part"] is { } partText)
+                {
+                    Check(request.QueryString["uploadId"] == UploadId, "wrong upload ID");
+                    int part = int.Parse(partText);
+                    int count = Attempts.AddOrUpdate(part, 1, (_, n) => n + 1);
+                    using var data = new MemoryStream();
+                    await request.InputStream.CopyToAsync(data);
+                    var bytes = data.ToArray();
+                    var expected = payload.Skip((part - 1) * Limit).Take(Limit);
+                    Check(bytes.SequenceEqual(expected), "part bytes changed during retry");
+                    if (Mode == "busy")
+                    {
+                        await Reply(response, 409, new { error = "Загрузка уже обрабатывается. Повторите попытку." });
+                        return;
+                    }
+                    if (Mode is "conflict" or "settings" or "denied" or "quota")
+                    {
+                        var (status, error) = Mode switch
+                        {
+                            "conflict" => (409, "Эта часть уже загружена с другими данными."),
+                            "settings" => (409, "Настройки чата изменились. Обновите чат и повторите попытку."),
+                            "denied" => (403, "Нет доступа к этому чату."),
+                            _ => (429, "У вас уже четыре загрузки. Завершите или отмените одну из них.")
+                        };
+                        await Reply(response, status, new { error });
+                        return;
+                    }
+                    if (part == 2 && count <= 2)
+                    {
+                        // Two failures before storing force recovery after >5 seconds.
+                        await Reply(response, 500, new { error = "fixture outage" }); return;
+                    }
+                    Stored.TryAdd(part, bytes);
+                    if (part == 3 && count == 1)
+                    {
+                        // Storage succeeded but the client gets no success receipt.
+                        response.StatusCode = 200;
+                        response.ContentType = "application/json";
+                        response.ContentLength64 = 32;
+                        await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("{\"ok\":"));
+                        response.Abort();
+                        return;
+                    }
+                    await Reply(response, 200, new { ok = true });
+                    return;
+                }
+                using var doc = await JsonDocument.ParseAsync(request.InputStream);
+                var json = doc.RootElement;
+                switch (json.GetProperty("action").GetString())
+                {
+                    case "start":
+                        Interlocked.Increment(ref Starts);
+                        Check(json.GetProperty("requestId").GetGuid() == RequestId, "new request ID");
+                        Check(json.GetProperty("name").GetString() == Name && json.GetProperty("size").GetInt64() == payload.LongLength,
+                            "wrong file metadata");
+                        await Reply(response, 200, new { uploadId = UploadId, partSize = Limit, parallelParts = 1 });
+                        break;
+                    case "complete":
+                        Check(json.GetProperty("uploadId").GetString() == UploadId, "wrong completion ID");
+                        Check(Stored.Count == 3, "missing parts before completion");
+                        int commit = Interlocked.Increment(ref Commits);
+                        if (commit == 1)
+                        {
+                            Interlocked.Increment(ref Messages);
+                            await Reply(response, 500, new { error = "fixture lost completion receipt" });
+                        }
+                        else await Reply(response, 200, Receipt());
+                        break;
+                    case "abort":
+                        Interlocked.Increment(ref Aborts);
+                        await Reply(response, 200, new { ok = true });
+                        break;
+                    default: throw new Exception("unknown synthetic action");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                response.StatusCode = 500;
+            }
+            finally { response.Close(); }
+        }
+
+        public async Task Serve()
+        {
+            while (listener.IsListening)
+            {
+                try { var context = await listener.GetContextAsync(); _ = Handle(context); }
+                catch (HttpListenerException) when (!listener.IsListening) { return; }
+                catch (ObjectDisposedException) when (!listener.IsListening) { return; }
+            }
+        }
+
+        public void Reset(string mode)
+        {
+            Mode = mode;
+            Starts = Commits = Messages = Aborts = 0;
+            Attempts.Clear();
+            Stored.Clear();
+            RequestId = Guid.NewGuid();
+        }
+    }
+
+    public static async Task Main(string[] args)
+    {
+        var prefix = "http://127.0.0.1:" + args[0] + "/";
+        var content = new byte[2 * Limit + 103];
+        new Random(1984).NextBytes(content);
+        var source = Path.Combine(AppContext.BaseDirectory, "fixture.zip");
+        File.WriteAllBytes(source, content);
+        using var listener = new HttpListener();
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+        var fixture = new Fixture(listener, content);
+        var server = fixture.Serve();
+        var service = new ChatService("synthetic-session-only");
+        var file = new LocalFile(source);
+        Outgoing Draft() => new("fixture-room", fixture.Recipient, fixture.Text, file, fixture.RequestId);
+        using var total = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            foreach (var (mode, status) in new[] { ("conflict", 409), ("settings", 409), ("denied", 403), ("quota", 429) })
+            {
+                fixture.Reset(mode);
+                try { await service.Upload(Draft(), _ => { }, total.Token); throw new Exception("permanent failure accepted"); }
+                catch (ChatError ex) when (ex.HttpStatus == status) { }
+                Check(fixture.Attempts.GetValueOrDefault(1) == 1 && fixture.Commits == 0 && fixture.Aborts == 1,
+                    "permanent conflict was retried or completed: " + mode);
+            }
+            Console.WriteLine("OK permanent digest/settings conflicts, denied access and upload quota: no retry");
+
+            fixture.Reset("normal");
+            var steps = new List<TransferStep>();
+            var started = Stopwatch.StartNew();
+            var receipt = await service.Upload(Draft(), step => { lock (steps) steps.Add(step); }, total.Token);
+            Check(started.Elapsed >= TimeSpan.FromSeconds(5), "did not exercise sustained outage");
+            Check(receipt.Id == MessageId && receipt.File?.Id == FileId && fixture.Starts == 1 && fixture.Commits == 2 &&
+                fixture.Messages == 1 && fixture.Attempts.GetValueOrDefault(1) == 1 &&
+                fixture.Attempts.GetValueOrDefault(2) == 3 && fixture.Attempts.GetValueOrDefault(3) == 2,
+                "retry duplicated the file or repeated an acknowledged part");
+            Check(steps.Any(step => step.Attempt > 0) && steps.All(step => step.Done <= content.LongLength &&
+                step.Transferred <= content.LongLength) && steps.Select(step => step.Done).SequenceEqual(steps.Select(step => step.Done).Order()),
+                "retry progress invalid");
+            Check(SHA256.HashData(fixture.Stored.OrderBy(pair => pair.Key).SelectMany(pair => pair.Value).ToArray())
+                .SequenceEqual(SHA256.HashData(content)), "upload digest mismatch");
+            var destination = Path.Combine(AppContext.BaseDirectory, "returned.zip");
+            await service.SaveAttachment(receipt.File!, destination, _ => { }, total.Token);
+            Check(File.ReadAllBytes(destination).SequenceEqual(content) && fixture.Downloads.GetValueOrDefault(2) == 2 &&
+                fixture.Downloads.GetValueOrDefault(1) == 1 && fixture.Downloads.GetValueOrDefault(3) == 1,
+                "download retry or returned bytes incorrect");
+            Console.WriteLine("OK transient failures before and after storing, lost completion receipt, binary readback and progress");
+
+            fixture.Reset("busy");
+            Check(ChatService.RetryDelay(2, true) >= TimeSpan.FromSeconds(120) &&
+                ChatService.RetryDelay(2, false) == TimeSpan.FromSeconds(30), "retry schedule cannot recover an expired lease");
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(total.Token);
+            var waiting = Stopwatch.StartNew();
+            try
+            {
+                await service.Upload(Draft(), step => { if (step.Attempt == 3) cancel.CancelAfter(200); }, cancel.Token);
+                throw new Exception("cancelled transfer succeeded");
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            Check(fixture.Attempts.GetValueOrDefault(1) == 3 && fixture.Commits == 0 && fixture.Aborts == 1,
+                "cancellation during busy retry did not stop");
+            Check(waiting.Elapsed < TimeSpan.FromSeconds(15), "cancel was blocked by the long lease delay");
+            Console.WriteLine("OK temporary busy conflict retried; immediate cancellation during 122-second delay");
+            await ChatService.VerifyRetryWindow(total.Token);
+        }
+        finally { listener.Stop(); await server; }
+    }
+}
+
+internal sealed partial class ChatService
+{
+    internal static async Task VerifyRetryWindow(CancellationToken ct)
+    {
+        foreach (bool failed in new[] { false, true })
+        {
+            var buffers = new ConcurrentDictionary<byte[], bool>();
+            var parts = new ConcurrentDictionary<int, bool>();
+            var firstReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int first = 0, second = 0;
+            await new PartWindow(9L * Limit, _ => { }).Run(6, true, async (part, length, buffer, seen, retry, token) =>
+            {
+                if (!parts.TryAdd(part, true)) throw new Exception("duplicate part in window");
+                buffers.TryAdd(buffer, true);
+                if (part <= 3)
+                {
+                    if (part == 1 && failed)
+                    {
+                        retry(new(0, Attempt: 1));
+                        retry(new(0));
+                    }
+                    if (Interlocked.Increment(ref first) == 3) firstReady.TrySetResult();
+                    await firstReady.Task.WaitAsync(token);
+                }
+                else
+                {
+                    if (Interlocked.Increment(ref second) == (failed ? 3 : 6)) secondReady.TrySetResult();
+                    await secondReady.Task.WaitAsync(token);
+                }
+                seen(length);
+            }, ct);
+            if (parts.Count != 9 || buffers.Count != (failed ? 3 : 6))
+                throw new Exception("wrong number of lanes after retry");
+        }
+        Console.WriteLine("OK adaptive window: six lanes on healthy link, three after first retry, each part once");
+    }
+}
+
+// Dependencies outside the narrow transfer test. No real session or diagnostics.
+internal static class L
+{
+    internal static string Pick(string ru, string en) => en;
+    internal static string Service(string ru) => ru;
+}
+internal static class LocalReports
+{
+    internal static string OperationArea(string caller) => caller;
+    internal static void Operation(string operation, Exception error, long elapsedMs, int? status = null) { }
+}
+internal static class VoiceWave { internal static bool Valid(byte[] bytes) => false; }
+internal record RoomSettings;

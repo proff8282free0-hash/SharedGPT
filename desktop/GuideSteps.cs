@@ -40,6 +40,9 @@ public partial class MainWindow
 
             if (current != null)
             {
+                Add(FindInChat, T("Найдите сообщение", "Find a message"),
+                    T("Нажмите на лупу и введите слово, имя или название файла. Выберите результат, чтобы перейти к нему. Для более ранних сообщений сначала загрузите историю вверху чата.",
+                      "Select the magnifying glass and type a word, a name or a filename. Select a result to jump to it. For older messages, first load more history at the top of the chat."));
                 Add(Draft, T("Напишите текст", "Write your message"),
                     T($"Нажмите в поле и начните печатать. Для нового абзаца используйте {ShortcutText(ChatAction.NewLine)}. Если добавите файл, этот текст станет подписью.",
                       $"Click in the box and start typing. Use {ShortcutText(ChatAction.NewLine)} for a new line. If you attach a file, this text becomes its caption."));
@@ -91,8 +94,8 @@ public partial class MainWindow
                     T("Откройте «Задания ИИ» и нажмите «Обучение» вверху окна. Стрелки покажут, где выбрать участника и помощника. «Создать черновик» подготовит личное сообщение. Допишите задание со второй строки и отправьте.",
                       "Open “AI tasks” and select “Tutorial” at the top. Arrows show where to choose a member and an assistant. “Create draft” prepares a private message. Write the task on the second line, then send it."));
                 Add(AgentTasksButton, T("Решите, кому доверять", "Choose what to allow"),
-                    T("Для входящих заданий подключите здесь Codex или Classic. Откройте «Проверить задание» в сообщении. Прочитайте запрос и проверьте автора. Запуск расходует ваш лимит. Для автоответа нужно отдельное разрешение.",
-                      "Connect Codex or Classic here for incoming tasks. Select “Review task” in the message. Check the sender and request. Running it uses your quota. An automatic reply needs separate permission."));
+                    T("Число на кнопке показывает, сколько заданий ждут проверки. Во «Входящих» выберите задание. Проверьте автора и текст. Запуск расходует ваш лимит. Для автоответа нужно отдельное разрешение.",
+                      "The number on the button shows how many tasks need review. Choose one in Inbox. Verify the sender and request. Running it uses your quota. Auto-reply needs separate permission."));
                 Add(AgentTrustBadge, T("Отзовите разрешение", "Revoke permission"),
                     T("Эта кнопка под шапкой показывает действующее разрешение. Нажмите на неё, чтобы следующие задания снова требовали вашего решения.",
                       "This button below the chat header shows an active permission. Use it to require your approval again for future tasks."));
@@ -100,6 +103,9 @@ public partial class MainWindow
                     T("Нажмите «Пригласить», затем «Создать код чата». Войти по нему сможет любой, кто его получит. Поделитесь им только с нужными людьми. Код действует 7 дней. Новый код отменяет прежний.",
                       "Select “Invite”, then “Create code”. Anyone with the code can join, so send it only to your guests. It works for 7 days. A new code replaces the previous one."));
             }
+            Add(ChatFilter, T("Найдите чат", "Find a chat"),
+                T("Введите часть названия. Останутся подходящие чаты. Нажмите Enter, чтобы открыть первый, или Esc, чтобы вернуть весь список.",
+                  "Type part of a name to narrow the list. Press Enter to open the first match or Esc to see all chats again."));
             Add(NewChatButton, T("Создайте свой чат", "Start your own chat"),
                 T("Нажмите «Новый чат». Придумайте название, чтобы друзьям было понятно, куда их зовут. Нажмите «Создать чат». После этого кнопка «Пригласить» вверху поможет получить код для друзей.",
                   "Choose “New chat”. Pick a name your friends will recognize and select “Create chat”. Then use “Invite” at the top to get a code for your friends."));

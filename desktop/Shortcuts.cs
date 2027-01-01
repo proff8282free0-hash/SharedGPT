@@ -45,6 +45,9 @@ internal readonly record struct KeyChord(Key Code, ModifierKeys Modifiers)
 
 internal sealed class ClientSettings
 {
+    public bool UseStandaloneCodex { get; set; }
+    public string CodexCliPath { get; set; } = "";
+    public string CodexCliSha256 { get; set; } = "";
     public AppTheme Theme { get; set; }
     public bool TranscribeVoice { get; set; } = true;
     public Dictionary<ChatAction, KeyChord> Shortcuts { get; init; } = new()
@@ -59,6 +62,7 @@ internal sealed class ClientSettings
 
     internal ClientSettings Copy() => new()
     {
+        UseStandaloneCodex = UseStandaloneCodex, CodexCliPath = CodexCliPath, CodexCliSha256 = CodexCliSha256,
         Theme = Theme, TranscribeVoice = TranscribeVoice, Shortcuts = new(Shortcuts)
     };
 
@@ -78,6 +82,21 @@ internal sealed class ClientSettings
                Shortcuts.Values.Distinct().Count() == actions.Length;
     }
 
+    internal void MigrateLegacyShortcuts()
+    {
+        // Legacy profiles could already use Shift+Enter for Send.
+        // Preserve the five saved actions and choose an unoccupied Enter chord for NewLine.
+        if (Shortcuts.ContainsKey(ChatAction.NewLine)) return;
+        foreach (var modifiers in new[] { ModifierKeys.Shift, ModifierKeys.None, ModifierKeys.Control,
+            ModifierKeys.Control | ModifierKeys.Shift })
+        {
+            var chord = new KeyChord(Key.Enter, modifiers);
+            if (Shortcuts.ContainsValue(chord)) continue;
+            Shortcuts.Add(ChatAction.NewLine, chord);
+            return;
+        }
+    }
+
 #if SHARED_GPT_SMOKE
     internal static string FilePath => Path.Combine(AppContext.BaseDirectory, "smoke-settings", "preferences.json");
 #else
@@ -94,7 +113,10 @@ internal sealed class ClientSettings
             if (input.Length <= 16384 && JsonSerializer.Deserialize<ClientSettings>(input, Json) is { Shortcuts: not null } stored)
             {
                 // Older profiles only store the original five actions. Preserve their theme and custom keys.
-                stored.Shortcuts.TryAdd(ChatAction.NewLine, new(Key.Enter, ModifierKeys.Shift));
+                stored.MigrateLegacyShortcuts();
+                // Invalid pins must require a new check, never an implicit switch to Store.
+                stored.CodexCliSha256 ??= "";
+                if (stored.CodexCliPath == null) stored.CodexCliSha256 = stored.CodexCliPath = "";
                 if (stored.Valid()) return stored;
             }
         }
@@ -111,7 +133,11 @@ internal sealed class ClientSettings
         var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
         {
-            using (stream) JsonSerializer.Serialize(stream, this, Json);
+            using (stream)
+            {
+                JsonSerializer.Serialize(stream, this, Json);
+                if (stream.Length > 16384) throw new InvalidDataException();
+            }
             File.Move(temporary, file, overwrite: true);
         }
         catch

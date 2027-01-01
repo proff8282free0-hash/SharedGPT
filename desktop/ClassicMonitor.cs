@@ -260,6 +260,7 @@ public partial class MainWindow
                 case CommandKind.NextAnswer:
                 case CommandKind.NextAnswerFile:
                     hint.Text=L.Pick("Жду ответа для ","Waiting for the answer for ")+who;
+                    job.CancelAfter(Timeout.InfiniteTimeSpan);
                     text=await ClassicWindows.Wait(window,intent.Request,ct);
                     ClassicCommand.CheckAnswer(text);
                     if(cmd.Kind==CommandKind.NextAnswerFile)

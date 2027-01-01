@@ -109,7 +109,7 @@ internal static class PatchClientChecks
                 Assert(File.ReadAllBytes(Path.Combine(folder, "SharedGPT-patch.json")).SequenceEqual(manifest) &&
                     File.ReadAllBytes(Path.Combine(folder, "SharedGPT-patch.zip")).SequenceEqual(bytes), "stage files");
                 Directory.CreateDirectory(Path.Combine(folder, "ready"));
-                File.WriteAllText(Path.Combine(folder, "ready", "prepared.txt"), "prepared");
+                File.WriteAllText(Path.Combine(folder, "ready", PatchPackage.Names[0]), "prepared");
                 calls++;
                 afterStage?.Invoke();
             }
@@ -193,6 +193,32 @@ internal static class PatchClientChecks
             patches.Discard(path);
             patches.Discard(path);
             Assert(!patches.IsPrepared(path, next), "retired workspace");
+            Clean();
+
+            // Cancelling must drop our prepared files without touching unrelated data.
+            mock.Bytes(Manifest, manifest);
+            mock.Bytes(Archive, bytes);
+            string staged = await Prepare();
+            string ready = Path.Combine(staged, "ready");
+            string unrelated = Path.Combine(ready, "notes.txt");
+            string other = Path.Combine(staged, "other.txt");
+            string nested = Directory.CreateDirectory(Path.Combine(ready, "personal")).FullName;
+            string extra = Directory.CreateDirectory(Path.Combine(staged, "reports")).FullName;
+            File.WriteAllText(unrelated, "notes");
+            File.WriteAllText(other, "untouched");
+            patches.Discard(staged);
+            Assert(!patches.IsPrepared(staged, next) &&
+                Directory.Exists(nested) && Directory.Exists(extra) &&
+                File.ReadAllText(unrelated) == "notes" && File.ReadAllText(other) == "untouched" &&
+                !File.Exists(Path.Combine(ready, PatchPackage.Names[0])) &&
+                !File.Exists(Path.Combine(staged, "SharedGPT-patch.json")) &&
+                !File.Exists(Path.Combine(staged, "SharedGPT-patch.zip")), "discard only owned files");
+            File.Delete(unrelated);
+            File.Delete(other);
+            Directory.Delete(nested);
+            Directory.Delete(extra);
+            Directory.Delete(ready);
+            Directory.Delete(staged);
             Clean();
         }
         finally { root.Delete(recursive: true); }

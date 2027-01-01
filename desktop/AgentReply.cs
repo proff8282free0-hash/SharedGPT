@@ -1,14 +1,17 @@
 namespace SharedChat;
 
 internal enum AgentDelivery { Local, Sent, Held, Unconfirmed, StatusUnknown }
-internal sealed record AgentResult(string Text, AgentDelivery Delivery = AgentDelivery.Local, Guid? ReviewAttempt = null)
+internal sealed record AgentResult(string Text, AgentDelivery Delivery = AgentDelivery.Local, Guid? ReviewAttempt = null,
+    bool ConfirmedByHistory = false, string? PendingReplyText = null)
 {
     public string Notice => Delivery switch
     {
+        AgentDelivery.Sent when ConfirmedByHistory => L.Pick("Точный личный ответ автору найден в переписке.",
+            "The exact private reply was confirmed in the conversation."),
         AgentDelivery.Sent => L.Pick("Ответ отправлен автору лично.", "Reply sent privately to the sender."),
         AgentDelivery.Held => L.Pick("Автоответ не отправлен. Проверьте текст.", "Automatic reply withheld. Review the text."),
-        AgentDelivery.Unconfirmed => L.Pick("Отправка не подтверждена. Перед ручной отправкой проверьте историю.",
-            "Delivery unconfirmed. Check the chat history before sending manually."),
+        AgentDelivery.Unconfirmed => L.Pick("Отправка не подтверждена. Текст сохранён для проверки. Обновите переписку и проверьте личный ответ на исходное задание. Повторная отправка недоступна.",
+            "Delivery unconfirmed. The text is retained for review. Refresh the conversation and check the private reply to the original task. Resending is unavailable."),
         AgentDelivery.StatusUnknown => L.Pick("Ответ остался у вас. Не удалось подтвердить статус задания.",
             "Your reply stayed local. Task status could not be confirmed."),
         _ => L.Pick("Ответ остался у вас.", "The reply stayed on your device.")
@@ -42,9 +45,15 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
         return true;
     }
 
+    internal static bool MatchesReply(ChatMessage sent, ChatMessage task, string user, string text) =>
+        sent.SenderId == user && sent.RecipientId == task.SenderId && sent.Source == "ai" &&
+        sent.Text == text && sent.File == null && sent.TaskReplyTo == task.Id && sent.Revision == 0 &&
+        !string.IsNullOrWhiteSpace(sent.Id) && sent.Id != task.Id;
+
     public async Task<AgentResult> RunAsync(Func<bool> current, Func<Func<Task>, CancellationToken, Task<string>> analyze,
         Func<string, Guid, CancellationToken, Task<string>> status,
-        Func<Guid, string, CancellationToken, Task<ChatMessage>> reply, CancellationToken ct)
+        Func<Guid, string, CancellationToken, Task<ChatMessage>> reply, CancellationToken ct,
+        Func<bool>? stillInRoom = null, Func<string, CancellationToken, Task<ChatMessage?>>? confirm = null)
     {
         void EnsureCurrent()
         {
@@ -94,14 +103,14 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
             if (!running) throw TaskReceipt.Conflict();
             if (string.IsNullOrWhiteSpace(result))
                 throw new ChatError(L.Pick($"{engine} не вернул ответ.", $"{engine} returned an empty reply."));
-            LocalReports.Event("task.completed");
+            LocalReports.Event("task.result-ready");
         }
         catch (Exception ex)
         {
             LocalReports.Event(ex is OperationCanceledException ? "task.cancelled" : "task.failed");
             // A revoked grant may stop a run in the same room. Report a failure
             // only while this account is still allowed to see the exact task.
-            if (accepted && current())
+            if (accepted && (stillInRoom ?? current)())
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 try { await RecordAsync("failed", timeout.Token); }
@@ -111,6 +120,7 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
         }
 
         AgentDelivery delivery = AgentDelivery.Local;
+        bool historyClear = false;
         if (autoReply)
         {
             string text = FormatReply(engine, result);
@@ -121,25 +131,57 @@ internal sealed class AgentAttempt(ChatMessage message, string user, bool autoRe
                 {
                     var sent = await reply(id, text, ct);
                     EnsureCurrent();
-                    if (sent.SenderId != user || sent.RecipientId != message.SenderId || sent.Source != "ai" ||
-                        sent.Text != text || sent.File != null || sent.TaskReplyTo != message.Id || string.IsNullOrWhiteSpace(sent.Id))
+                    if (!MatchesReply(sent, message, user, text))
                         throw new ChatError(L.Pick("Ответ не подтверждён.", "Reply not confirmed."));
                     LocalReports.Event("reply.sent");
                     return new AgentResult(result, AgentDelivery.Sent);
                 }
                 catch (Exception ex) when (CanReviewLocally(ex))
                 {
-                    // A lost response can mean the reply arrived. Never retry
-                    // with a fresh ID or fall back to the general chat endpoint.
+                    // A lost response can mean the reply arrived. A read may confirm
+                    // the private reply, but cannot attribute it to this UUID (history
+                    // intentionally excludes attempt identifiers). Never send again here.
                     delivery = AgentDelivery.Unconfirmed;
+                    if (confirm != null)
+                    {
+                        EnsureCurrent();
+                        LocalReports.Event("reply.check-history");
+                        try
+                        {
+                            var found = await confirm(text, ct);
+                            EnsureCurrent();
+                            if (found != null && MatchesReply(found, message, user, text))
+                            {
+                                LocalReports.Event("reply.confirmed-history");
+                                return new AgentResult(result, AgentDelivery.Sent, ConfirmedByHistory: true);
+                            }
+                            historyClear = found == null;
+                            LocalReports.Event("reply.history-unconfirmed");
+                        }
+                        catch (Exception readError) when (CanReviewLocally(readError))
+                        {
+                            LocalReports.Event("reply.history-unconfirmed");
+                        }
+                    }
                 }
             }
             else delivery = AgentDelivery.Held;
-            LocalReports.Event("reply.failed");
+            LocalReports.Event(delivery == AgentDelivery.Held ? "reply.held" : "reply.unconfirmed");
         }
 
         EnsureCurrent();
-        try { await RecordAsync("completed", ct); }
+        try
+        {
+            await RecordAsync("completed", ct);
+            // The server can confirm this exact UUID as completed only while it
+            // has not committed a reply. This lets the user review the saved text.
+            LocalReports.Event("task.completed");
+            if (delivery == AgentDelivery.Unconfirmed && historyClear)
+            {
+                delivery = AgentDelivery.Held;
+                LocalReports.Event("reply.held");
+            }
+        }
         catch (Exception ex) when (CanReviewLocally(ex))
         {
             // If taskReply committed, completed is rejected. Keep the warning
@@ -176,9 +218,11 @@ internal static class AgentReplyChecks
             task with { TaskReplyTo = "prior" }, task with { Text = ComputerHelp.Marker + "\nText" } })
             Check(!AgentAttempt.Eligible(outside, "me"), "private incoming task only");
 
+        await CheckHistoryAsync(task);
         foreach (string scenario in new[] { "local", "send", "refused", "failed", "cancel", "switched", "unsafe",
             "oversize", "timeout", "wrong-peer", "status-error", "trusted", "trusted-local", "revoke",
-            "running-refused", "empty", "no-access", "trusted-timeout" })
+            "running-refused", "empty", "no-access", "trusted-timeout", "lost-confirmed", "lost-local",
+            "lost-conflict", "lost-switch", "lost-no-access", "lost-edited" })
         {
             bool trusted = scenario is "trusted" or "trusted-local" or "revoke" or "trusted-timeout";
             bool consent = scenario is not ("local" or "trusted-local" or "status-error");
@@ -215,7 +259,8 @@ internal static class AgentReplyChecks
                 Check(id == attemptId && id != Guid.Empty, "one UUID per execution");
                 if (state == "accepted" && scenario == "refused" ||
                     state == "running" && scenario == "running-refused" ||
-                    state == "completed" && scenario is "status-error" or "timeout") throw new ChatError("Synthetic conflict");
+                    state == "completed" && scenario is "status-error" or "timeout" or "lost-conflict" or "lost-edited")
+                    throw new ChatError("Synthetic conflict");
                 return Task.FromResult(state);
             }
             Task<ChatMessage> Reply(Guid id, string text, CancellationToken ct)
@@ -224,26 +269,45 @@ internal static class AgentReplyChecks
                 events.Add("reply");
                 Check(current && consent && id == attemptId, "permission and attempt");
                 Check(text == L.Pick("Ответ Codex\n", "Codex reply\n") + answer, "only the final answer");
-                if (scenario is "timeout" or "trusted-timeout") throw new TaskCanceledException("Synthetic network timeout");
+                if (scenario is "timeout" or "trusted-timeout" || scenario.StartsWith("lost-", StringComparison.Ordinal))
+                    throw new TaskCanceledException("Synthetic network timeout");
                 if (scenario == "no-access") throw new ChatError("Synthetic access failure", roomUnavailable: true);
                 return Task.FromResult(new ChatMessage("reply", "me", scenario == "wrong-peer" ? "other" : "sender",
                     text, 102, null, "ai", TaskReplyTo: task.Id));
             }
-            Task<AgentResult> Run() => attempt.RunAsync(() => current, Analyze, Status, Reply, stop.Token);
-            if (scenario is "refused" or "failed" or "cancel" or "switched" or "revoke" or "running-refused" or "empty" or "no-access")
+            Task<ChatMessage?> Confirm(string text, CancellationToken ct)
+            {
+                ct.ThrowIfCancellationRequested();
+                events.Add("history");
+                Check(current && consent, "permission to check the exact reply");
+                if (scenario == "lost-switch") current = false;
+                if (scenario == "lost-no-access") throw new ChatError("Synthetic access failure", roomUnavailable: true);
+                if (scenario == "lost-conflict") throw TaskReceipt.Conflict();
+                return Task.FromResult<ChatMessage?>(scenario is "lost-confirmed" or "lost-switch" or "lost-edited"
+                    ? new ChatMessage("reply", "me", "sender", text, 102, null, "ai",
+                        Revision: scenario == "lost-edited" ? 1 : 0, TaskReplyTo: task.Id)
+                    : null);
+            }
+            Task<AgentResult> Run() => attempt.RunAsync(() => current, Analyze, Status, Reply, stop.Token,
+                confirm: scenario.StartsWith("lost-", StringComparison.Ordinal) ? Confirm : null);
+            if (scenario is "refused" or "failed" or "cancel" or "switched" or "revoke" or "running-refused" or "empty" or "no-access"
+                or "lost-switch" or "lost-no-access")
                 await ExpectStop(Run);
             else
             {
                 AgentResult result = await Run();
                 var expected = scenario switch
                 {
-                    "send" or "trusted" => AgentDelivery.Sent,
-                    "unsafe" or "oversize" => AgentDelivery.Held,
-                    "wrong-peer" or "timeout" or "trusted-timeout" => AgentDelivery.Unconfirmed,
+                    "send" or "trusted" or "lost-confirmed" => AgentDelivery.Sent,
+                    "unsafe" or "oversize" or "lost-local" => AgentDelivery.Held,
+                    "wrong-peer" or "timeout" or "trusted-timeout" or "lost-conflict" or "lost-edited" => AgentDelivery.Unconfirmed,
                     "status-error" => AgentDelivery.StatusUnknown,
                     _ => AgentDelivery.Local
                 };
                 Check(result.Text == answer && result.Delivery == expected, scenario + " result");
+                Check(result.ConfirmedByHistory == (scenario == "lost-confirmed"), scenario + " history provenance");
+                Check(result.ReviewAttempt.HasValue == (expected is AgentDelivery.Local or AgentDelivery.Held),
+                    scenario + " manual reply availability");
                 if (trusted)
                 {
                     grant.Finish(task, result);
@@ -259,12 +323,60 @@ internal static class AgentReplyChecks
                 "switched" => "accepted running analyze",
                 "send" or "trusted" or "no-access" => "accepted running analyze reply",
                 "timeout" or "wrong-peer" or "trusted-timeout" => "accepted running analyze reply completed",
+                "lost-confirmed" or "lost-switch" or "lost-no-access" => "accepted running analyze reply history",
+                "lost-local" or "lost-conflict" or "lost-edited" => "accepted running analyze reply history completed",
                 _ => "accepted running analyze completed"
             };
             Check(string.Join(" ", events) == sequence, scenario + " sequence");
             grant.Revoke();
             Check(!grant.AutoReply && grant.Replies.Count == 0, "clear consent and results");
         }
+    }
+
+    private static async Task CheckHistoryAsync(ChatMessage task)
+    {
+        var users = new[] { new Person("me", "Me"), new Person("sender", "Sender") };
+        string text = AgentAttempt.FormatReply("Codex", "Synthetic reply");
+        var linked = new ChatMessage("reply", "me", "sender", text, 102, null, "ai", TaskReplyTo: task.Id);
+        var neighbor = linked with { Id = "neighbor", TaskReplyTo = "other-task" };
+        var settings = new RoomSettings("Synthetic", "default", [], 1, new RoomPermissions(true, true, true, true, true));
+        History Page(ChatMessage[] items, string state = "replied", bool more = false) =>
+            new(users, items, more, Settings: settings, TaskStates: new() { [task.Id] = state });
+        Task<ChatMessage?> Find(params History[] pages)
+        {
+            int calls = 0;
+            return ChatService.FindTaskReplyAsync(task, "me", text, (before, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Check(calls < pages.Length && before == (calls == 0 ? null : pages[calls - 1].Messages[0].Id),
+                    "history cursor");
+                return Task.FromResult(pages[calls++]);
+            }, CancellationToken.None);
+        }
+
+        Check(await Find(Page([task, linked, neighbor])) == linked, "exact history proof");
+        Check(await Find(Page([linked, neighbor], more: true), Page([task])) == linked, "paginated history proof");
+        Check(await Find(Page([task, neighbor], state: "completed")) == null, "neighbor not mistaken for task reply");
+        foreach (History invalid in new[]
+        {
+            Page([task, neighbor]), // State alone, even with identical text elsewhere.
+            Page([task, linked with { Revision = 1 }]),
+            Page([task, linked with { Text = text + " edited" }]),
+            Page([task, linked with { RecipientId = "other" }]),
+            Page([task, linked with { SenderId = "other" }]),
+            Page([task, linked with { Source = "chat" }]),
+            Page([task, linked with { File = new Attachment("f", "f.txt", 1) }]),
+            Page([linked]), // Deleted or missing original.
+            Page([task with { Revision = 1 }, linked]),
+            Page([task, linked], state: "running"),
+            Page([task, linked]) with { Members = [users[0]] },
+            Page([task, linked]) with { Settings = settings with { Permissions = settings.Permissions with { Ai = false } } },
+            Page([linked, task]),
+            Page([task, linked, linked with { Id = "duplicate" }])
+        })
+            await ExpectStop(() => Find(invalid));
+        await ExpectStop(() => Find(Page([linked], more: true), Page([task]) with { ChangesVersion = 1 }));
+        await ExpectStop(() => Find(Page([linked], more: true), Page([task]) with { Settings = settings with { Version = 2 } }));
     }
 }
 #endif

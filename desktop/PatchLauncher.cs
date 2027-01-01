@@ -77,12 +77,14 @@ internal static partial class Updates
         catch (Exception) { }
     }
 
-    private static void ClearWorkspace(string folder)
+    internal static void ClearWorkspace(string folder, bool removeHelper = true)
     {
         // Never follow a directory link or delete an unknown file in a cache supplied on the command line.
         try
         {
             PatchPackage.PlainDirectory(folder);
+            File.Delete(Path.Combine(folder, "SharedGPT-patch.json"));
+            File.Delete(Path.Combine(folder, "SharedGPT-patch.zip"));
             string ready = Path.Combine(folder, "ready");
             if (Directory.Exists(ready))
             {
@@ -90,9 +92,7 @@ internal static partial class Updates
                 foreach (string file in PatchPackage.Names) File.Delete(Path.Combine(ready, file));
                 Directory.Delete(ready);
             }
-            File.Delete(Path.Combine(folder, "SharedGPT-patch.json"));
-            File.Delete(Path.Combine(folder, "SharedGPT-patch.zip"));
-            File.Delete(Path.Combine(folder, Helper));
+            if (removeHelper) File.Delete(Path.Combine(folder, Helper));
             Directory.Delete(folder);
         }
         catch (Exception) { } // A running helper may still own its image.

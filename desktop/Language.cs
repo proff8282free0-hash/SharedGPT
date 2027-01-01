@@ -38,14 +38,23 @@ public partial class MainWindow
     {
         Language=XmlLanguage.GetLanguage(L.Pick("ru-RU","en-US"));
         Title=L.Pick("Общий чат GPT","Shared GPT Chat");
+#if SHARED_GPT_PREVIEW
+        Title += L.Pick(" · Тестовая версия 1.9.0", " · 1.9.0 Preview");
+#endif
         SignInLanguage.Content=ShellLanguage.Content=L.Pick("English","Русский");
     }
 
     private void OnLanguage(object sender,RoutedEventArgs args)
     {
         if(working || transfer!=null || classicJob!=null || closed || Shade.IsVisible) return;
-        if(!string.IsNullOrEmpty(Code.Text) || !string.IsNullOrEmpty(Draft.Text) || attachment!=null || classicAttachment!=null ||
-           drafts.Any(d=>d.Key!=current?.Id && (!string.IsNullOrEmpty(d.Value.Text) || d.Value.File!=null)))
+        if(AgentTaskBusy || agentTrust != null || reviewDrafts.Count != 0)
+        {
+            ShowNotice(L.Pick("Смена языка закроет окно. Завершите задания, сохраните ответы и отзовите разрешение на новые задачи.",
+                "Switching languages closes this window. Finish active tasks, save replies and revoke permission for future tasks first."));
+            return;
+        }
+        if(!string.IsNullOrEmpty(Code.Text) || !string.IsNullOrEmpty(Draft.Text) || attachment!=null || classicAttachment!=null || retry!=null ||
+           drafts.Any(d=>d.Key!=current?.Id && (!string.IsNullOrEmpty(d.Value.Text) || d.Value.File!=null || d.Value.Retry!=null)))
         {
             ShowNotice(L.Pick("Сначала завершите ввод кода или сохраните черновики и вложения.",
                 "Finish entering the code or save your drafts and attachments first."));

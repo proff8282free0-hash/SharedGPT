@@ -405,6 +405,55 @@ export async function validateDelivery(me: Person, roomId: string, input: Input)
   return { requestId, recipient, text };
 }
 
+const ownFileRequest = z.strictObject({
+  action: z.literal("forwardOwnFile"), fileId: z.string().regex(uuidPattern),
+  roomId: z.string(), recipientId: z.string().nullable(), requestId: z.string(), text: z.string(),
+});
+
+// Only the authenticated desktop route accepts this action. Never resolve a
+// client-supplied storage key or use an attachment merely shared with the user.
+export async function forwardOwnFile(me: Person, input: Input) {
+  const parsed = ownFileRequest.safeParse(input);
+  if (!parsed.success) throw new ApiError(400, "Проверьте параметры повторной отправки файла.");
+  const { fileId } = parsed.data;
+  const roomId = id(parsed.data.roomId);
+  const room = await readRoom(roomId, me.id);
+  const { requestId, recipient, text } = await validateDelivery(me, roomId, parsed.data);
+  authorizeDelivery(room, recipient, text, "chat", true);
+  const signature = await hash(JSON.stringify(["forwardOwnFile", roomId, recipient, text, fileId]));
+  const db = database();
+
+  // Acquire a separate grant in the statement that checks the source, both
+  // memberships, destination policy and recipient. A delete or multipart start
+  // can win before this statement, but cannot interleave with it.
+  const [, sent, pending] = await db.batch<MessageRow>([
+    db.prepare(
+      "INSERT INTO messages (id,room_id,sender_id,recipient_id,text,created_at,source,request_id,signature,file_id,file_name,file_size,object_id) " +
+      "SELECT ?,?,?,?,?,?,'chat',?,?,?,s.file_name,s.file_size,COALESCE(s.object_id,s.file_id) " +
+      "FROM messages s JOIN rooms r ON r.id=s.room_id JOIN members m ON m.room_id=r.id AND m.user_id=s.sender_id " +
+      "WHERE s.file_id=? AND s.sender_id=? AND s.source='chat' AND s.deleted_at IS NULL " +
+      "AND (r.vault_owner IS NULL OR r.vault_owner=m.user_id) " +
+      "AND EXISTS (SELECT 1 FROM rooms d JOIN members dm ON dm.room_id=d.id WHERE d.id=? AND d.settings_version=? " +
+      "AND dm.user_id=s.sender_id AND (d.vault_owner IS NULL OR d.vault_owner=dm.user_id) " +
+      "AND (? IS NULL OR (d.vault_owner IS NULL AND EXISTS (SELECT 1 FROM members WHERE room_id=d.id AND user_id=?)))) " +
+      "AND NOT EXISTS (SELECT 1 FROM uploads WHERE owner=? AND request_id=?) " +
+      "ON CONFLICT(sender_id,request_id) DO NOTHING"
+    ).bind(crypto.randomUUID(), roomId, me.id, recipient, text, Date.now(), requestId, signature, crypto.randomUUID(),
+      fileId, me.id, roomId, room.version, recipient, recipient, me.id, requestId),
+    db.prepare("SELECT * FROM messages WHERE sender_id=? AND request_id=?").bind(me.id, requestId),
+    db.prepare("SELECT 1 FROM uploads WHERE owner=? AND request_id=?").bind(me.id, requestId),
+  ]);
+  // Check for a prior commit even if the original grant has since disappeared.
+  // Only an unclaimed request may fall back to uploading bytes with the same ID.
+  const row = sent.results[0];
+  if (pending.results.length || (row && row.signature !== signature))
+    throw new ApiError(409, "Этот запрос уже используется для другой отправки.");
+  if (row) return { message: message(row) };
+  if ((await readRoom(roomId, me.id)).version !== room.version) throw changed();
+  if (recipient) await requireMember(roomId, recipient);
+  return { missingReference: true };
+}
+
 async function send(me: Person, room: RoomAccess, input: Input, source: Source) {
   const roomId = room.id;
   const { requestId, recipient, text } = await validateDelivery(me, roomId, input);

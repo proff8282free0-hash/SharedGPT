@@ -72,7 +72,8 @@ internal static class VoiceChecks
             !VoiceWave.ValidHeader(wav, full.Length) && !VoiceWave.Fits(long.MaxValue), "multipart limits");
         var info = new Attachment(Guid.NewGuid().ToString("D"), "Voice-test.wav", full.Length);
         Check(VoiceWave.Eligible(info) && !VoiceWave.Eligible(info with { Size = full.Length + 2 }) &&
-            !VoiceWave.Eligible(info with { Id = "../missing" }) && !VoiceWave.Eligible(info with { Name = "Voice-test.wav.exe" }),
+            !VoiceWave.Eligible(info with { Id = "../missing" }) && !VoiceWave.Eligible(info with { Name = "Voice-test.wav.exe" }) &&
+            !VoiceWave.Eligible(info with { Name = "Voice-\u202etest.wav" }) && !VoiceWave.Eligible(info with { Name = "Voice-\ntest.wav" }),
             "playback limits");
         var oversized = new byte[full.Length + 2];
         full.CopyTo(oversized, 0);
@@ -104,7 +105,10 @@ internal sealed partial class VoiceWindow
     internal static void CheckPreview(byte[] wav)
     {
         // Never show a dialog, start capture/playback or call the real recognizer.
-        var editor = new VoiceWindow("Room · Recipient", "Before", 15, false);
+        var editor = new VoiceWindow("Room · Recipient", "Before", 15, false, text =>
+        {
+            if (text == "Before") throw new ChatError("pending retry");
+        });
         try
         {
             if (editor.capture != null || editor.player != null || editor.attach.IsEnabled ||
@@ -122,6 +126,16 @@ internal sealed partial class VoiceWindow
                 editor.record.Visibility == Visibility.Visible || editor.transcribe.Visibility != Visibility.Visible)
                 throw new Exception("Voice preview controls");
             CheckLayout(editor, editor.play, editor.transcribe, editor.attach);
+            editor.attach.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (editor.status.Text != "pending retry" || editor.Wav != wav || editor.finished)
+                throw new Exception("Rejected caption closed the recording editor");
+            editor.Transcribe(false, (_, _, _, _) =>
+            {
+                editor.recognition!.Cancel();
+                return Task.FromResult("late transcript");
+            }).GetAwaiter().GetResult();
+            if (editor.recognized || editor.Caption != "Before" || !editor.attach.IsEnabled || editor.caption.IsReadOnly ||
+                editor.recognition != null || editor.Wav != wav) throw new Exception("Canceled transcription changed the voice draft");
             editor.Transcribe(false, (data, _, token, download) =>
             {
                 if (token.IsCancellationRequested || download || data.Length != 9_600_044 || !data.AsSpan().SequenceEqual(wav))
@@ -133,6 +147,14 @@ internal sealed partial class VoiceWindow
             editor.caption.Text = AppendTranscript(editor.Caption, "A long transcript");
             if (editor.attach.IsEnabled || editor.lengthWarning.Visibility != Visibility.Visible)
                 throw new Exception("Overlong caption accepted");
+            editor.caption.MaxLength = 100;
+            foreach (string marker in new[] { " [SharedGPT:Codex]", "[sharedgpt:classic]", "  [SharedGPT:Help]" })
+            {
+                editor.caption.Text = marker + Environment.NewLine + "Test";
+                if (editor.attach.IsEnabled || editor.lengthWarning.Text != TaskWarning ||
+                    editor.lengthWarning.Visibility != Visibility.Visible || editor.Wav != wav)
+                    throw new Exception("Invalid task caption accepted or recording lost");
+            }
             editor.caption.Text = "Edited";
             if (!editor.attach.IsEnabled || editor.Caption != "Edited" || editor.lengthWarning.Visibility != Visibility.Collapsed)
                 throw new Exception("Voice caption edit");
